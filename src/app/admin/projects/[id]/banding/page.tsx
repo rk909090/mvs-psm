@@ -2,9 +2,10 @@ import { Suspense } from "react";
 import { AnalysisSection } from "@/components/analysis-section";
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { ArrowRight, GitCompareArrows } from "lucide-react";
+import { ArrowRight, GitCompareArrows, Plus } from "lucide-react";
 import { requireUser } from "@/lib/auth";
-import { getProject, getProjectResults, listProjects, type Project, type ProjectResults } from "@/lib/data";
+import { getCompanyProjects, getProject, getProjectResults, type Project, type ProjectResults } from "@/lib/data";
+import { companyKey } from "@/lib/company";
 import { CATEGORIES, ITEMS, SCALES, groupStats, type GroupStats } from "@/lib/mvs/engine";
 import { Card, EmptyState, LevelTag, PageSkeleton, Skeleton } from "@/components/ui";
 import { InventoryBar, LEVEL_COLOR } from "@/components/charts";
@@ -15,101 +16,49 @@ import { fmtDate } from "@/components/project-list";
 const norm = (s: string) => s.toLowerCase().replace(/\s+/g, " ").trim();
 const catName = (k: string) => CATEGORIES.find((c) => c.key === k)?.name ?? k;
 
-function Picker({ current, options, selected }: { current: Project; options: (Project & { total: number })[]; selected?: number }) {
-  const same = options.filter((p) => norm(p.company) === norm(current.company));
-  const rest = options.filter((p) => norm(p.company) !== norm(current.company));
-  const label = (p: Project & { total: number }) => `${p.company} · ${p.phase} · ${p.title} (${p.total} responden)`;
-  return (
-    <form method="get" className="flex flex-col gap-2 sm:flex-row sm:items-end no-print">
-      <div className="flex-1">
-        <label className="label" htmlFor="dengan">
-          Bandingkan {current.phase} ini dengan
-        </label>
-        <select id="dengan" name="dengan" className="input" defaultValue={selected ?? ""} required>
-          <option value="" disabled>
-            Pilih proyek pembanding…
-          </option>
-          {same.length > 0 && (
-            <optgroup label="Perusahaan yang sama">
-              {same.map((p) => (
-                <option key={p.id} value={p.id}>
-                  {label(p)}
-                </option>
-              ))}
-            </optgroup>
-          )}
-          {rest.length > 0 && (
-            <optgroup label="Proyek lain">
-              {rest.map((p) => (
-                <option key={p.id} value={p.id}>
-                  {label(p)}
-                </option>
-              ))}
-            </optgroup>
-          )}
-        </select>
-      </div>
-      <button className="btn-secondary">
-        <GitCompareArrows className="size-4" /> Bandingkan
-      </button>
-    </form>
-  );
-}
-
-async function Content({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<{ dengan?: string }> }) {
+async function Content({ params }: { params: Promise<{ id: string }> }) {
   await requireUser();
-  const [{ id }, sp] = await Promise.all([params, searchParams]);
+  const { id } = await params;
   const current = await getProject(Number(id));
   if (!current) notFound();
-  const options = (await listProjects()).filter((p) => p.id !== current.id);
-  const sameCompany = options.filter((p) => norm(p.company) === norm(current.company));
-  const auto = sameCompany.find((p) => p.phase !== current.phase) ?? sameCompany[0];
-  const otherId = Number(sp.dengan) || auto?.id;
-  const other = otherId ? await getProject(otherId) : undefined;
+  const siblings = await getCompanyProjects(current.company_key || companyKey(current.company));
+  const pre = siblings.find((x) => x.phase === "PRE");
+  const post = siblings.find((x) => x.phase === "POST");
 
-  if (!other) {
+  if (!pre || !post) {
     return (
-      <div className="space-y-6">
-        <Card>
-          <Picker current={current} options={options} />
-        </Card>
-        <EmptyState icon={<GitCompareArrows className="size-6" />} title="Belum ada proyek pembanding">
-          Buat proyek {current.phase === "PRE" ? "POST" : "PRE"} untuk {current.company} (nama perusahaan yang sama), lalu kumpulkan jawabannya. Pasangan akan dipilih
-          otomatis di sini.
-        </EmptyState>
-      </div>
+      <EmptyState
+        icon={<GitCompareArrows className="size-6" />}
+        title="Survei POST belum ada"
+        action={
+          pre && (
+            <Link href={`/admin/projects/new?pre=${pre.id}`} className="btn-primary">
+              <Plus className="size-4" /> Buat survei POST
+            </Link>
+          )
+        }
+      >
+        Perbandingan membutuhkan survei PRE dan POST dari {current.company}. Buat survei POST setelah program berjalan, lalu kumpulkan jawabannya.
+      </EmptyState>
     );
   }
 
-  // PRE first; when both have the same phase, the earlier project counts as "before"
-  const [pre, post] =
-    current.phase !== other.phase
-      ? current.phase === "PRE"
-        ? [current, other]
-        : [other, current]
-      : current.created_at <= other.created_at
-        ? [current, other]
-        : [other, current];
   const [rPre, rPost] = await Promise.all([getProjectResults(pre.id), getProjectResults(post.id)]);
-  return <Comparison current={current} options={options} pre={pre} post={post} rPre={rPre} rPost={rPost} selected={other.id} />;
+  return <Comparison current={current} pre={pre} post={post} rPre={rPre} rPost={rPost} />;
 }
 
 function Comparison({
   current,
-  options,
   pre,
   post,
   rPre,
   rPost,
-  selected,
 }: {
   current: Project;
-  options: (Project & { total: number })[];
   pre: Project;
   post: Project;
   rPre: ProjectResults;
   rPost: ProjectResults;
-  selected: number;
 }) {
   const levels = rPost.levels.map((l) => ({
     id: l.id,
@@ -164,12 +113,6 @@ function Comparison({
           ))}
           <ArrowRight className="mx-auto hidden size-5 text-muted md:order-2 md:block" />
         </div>
-        <Picker current={current} options={options} selected={selected} />
-        {pre.phase === post.phase && (
-          <p className="rounded-xl bg-warning-soft px-3.5 py-2.5 text-sm text-warning-ink">
-            Kedua proyek bertahap {pre.phase}. Proyek yang dibuat lebih dulu dianggap sebagai “sebelum”.
-          </p>
-        )}
       </Card>
 
       {!both.length ? (
@@ -418,10 +361,10 @@ function Comparison({
   );
 }
 
-export default function ComparePage({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<{ dengan?: string }> }) {
+export default function ComparePage({ params }: { params: Promise<{ id: string }> }) {
   return (
     <Suspense fallback={<PageSkeleton />}>
-      <Content params={params} searchParams={searchParams} />
+      <Content params={params} />
     </Suspense>
   );
 }

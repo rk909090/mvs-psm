@@ -8,6 +8,7 @@ import { DEFAULT_MODEL, deleteStoredKey, saveAiConfig } from "@/lib/ai/config";
 import { AiError, checkKey } from "@/lib/ai/openrouter";
 import { startAnalysis } from "@/lib/ai/analyses";
 import { seedDemo } from "@/lib/demo";
+import { companyKey } from "@/lib/company";
 import {
   createUser,
   deleteUser,
@@ -24,6 +25,9 @@ import {
 import { get } from "@/lib/db";
 import {
   createProject,
+  DuplicateProjectError,
+  getCompanyProjects,
+  renameCompany,
   deleteProject,
   deleteRespondent,
   getProject,
@@ -130,31 +134,76 @@ export async function deleteUserAction(fd: FormData) {
 
 /* ---------------- projects ---------------- */
 
+/**
+ * Create a survey. Two modes only:
+ *  - "new":  a company that does not exist yet → its PRE survey;
+ *  - "post": the POST survey of a company that already has a PRE (company name taken from the PRE).
+ * A POST can therefore never exist without its PRE, and a company can never be entered twice.
+ */
 export async function createProjectAction(_: FormState, fd: FormData): Promise<FormState> {
   await requireUser();
-  const company = str(fd, "company");
+  const mode = fd.get("mode") === "post" ? "post" : "new";
   const title = str(fd, "title") || "Management Values Survey";
-  const phase = str(fd, "phase");
   const notes = str(fd, "notes", 2000);
-  if (!company) return { error: "Nama perusahaan wajib diisi.", fields: { company, title, phase, notes } };
-  const id = await createProject({ company, title, phase, notes });
-  redirect(`/admin/projects/${id}/pengaturan?created=1`);
+  if (mode === "new") {
+    const company = str(fd, "company").replace(/\s+/g, " ");
+    const fields = { mode, company, title, notes };
+    if (!companyKey(company)) return { error: "Nama perusahaan wajib diisi.", fields };
+    const existing = await getCompanyProjects(companyKey(company));
+    if (existing.length) {
+      const pre = existing.find((p) => p.phase === "PRE");
+      return {
+        error: `Perusahaan “${existing[0].company}” sudah terdaftar${pre && !existing.some((p) => p.phase === "POST") ? ". Untuk mengukur ulang, pilih “POST untuk perusahaan yang sudah ada”." : " dan sudah memiliki PRE dan POST."}`,
+        fields,
+      };
+    }
+    try {
+      const id = await createProject({ company, title, phase: "PRE", notes });
+      redirect(`/admin/projects/${id}/pengaturan?created=1`);
+    } catch (e) {
+      if (e instanceof DuplicateProjectError) return { error: `Perusahaan “${company}” baru saja didaftarkan oleh pengguna lain.`, fields };
+      throw e;
+    }
+  }
+  const preId = Number(fd.get("preId"));
+  const pre = preId ? await getProject(preId) : undefined;
+  const fields = { mode, preId: String(preId || ""), title, notes };
+  if (!pre || pre.phase !== "PRE") return { error: "Pilih perusahaan yang sudah memiliki survei PRE.", fields };
+  const siblings = await getCompanyProjects(pre.company_key || companyKey(pre.company));
+  if (siblings.some((p) => p.phase === "POST")) return { error: `“${pre.company}” sudah memiliki survei POST.`, fields };
+  try {
+    const id = await createProject({ company: pre.company, title, phase: "POST", notes });
+    redirect(`/admin/projects/${id}/pengaturan?created=1`);
+  } catch (e) {
+    if (e instanceof DuplicateProjectError) return { error: `“${pre.company}” sudah memiliki survei POST.`, fields };
+    throw e;
+  }
 }
 
 export async function updateProjectAction(_: FormState, fd: FormData): Promise<FormState> {
   await requireUser();
   const id = Number(fd.get("id"));
-  const company = str(fd, "company");
-  if (!company) return { error: "Nama perusahaan wajib diisi." };
-  await updateProject(id, {
-    company,
-    title: str(fd, "title") || "Management Values Survey",
-    phase: str(fd, "phase"),
-    status: str(fd, "status"),
-    notes: str(fd, "notes", 2000),
-  });
+  const p = await getProject(id);
+  if (!p) return { error: "Proyek tidak ditemukan." };
+  const company = str(fd, "company").replace(/\s+/g, " ");
+  if (!companyKey(company)) return { error: "Nama perusahaan wajib diisi." };
+  const oldKey = p.company_key || companyKey(p.company);
+  if (company !== p.company) {
+    const newKey = companyKey(company);
+    if (newKey !== oldKey) {
+      const clash = await getCompanyProjects(newKey);
+      if (clash.length) return { error: `Nama “${company}” sudah dipakai perusahaan lain (“${clash[0].company}”).` };
+    }
+    try {
+      await renameCompany(oldKey, company); // PRE and POST keep the same company name
+    } catch (e) {
+      if (e instanceof DuplicateProjectError) return { error: e.message };
+      throw e;
+    }
+  }
+  await updateProject(id, { title: str(fd, "title") || "Management Values Survey", status: str(fd, "status"), notes: str(fd, "notes", 2000) });
   refresh();
-  return { ok: "Perubahan tersimpan." };
+  return { ok: company !== p.company ? "Perubahan tersimpan. Nama perusahaan diperbarui pada PRE dan POST." : "Perubahan tersimpan." };
 }
 
 export async function toggleProjectStatusAction(fd: FormData) {
@@ -162,7 +211,7 @@ export async function toggleProjectStatusAction(fd: FormData) {
   const id = Number(fd.get("id"));
   const p = await getProject(id);
   if (!p) return;
-  await updateProject(id, { ...p, notes: p.notes ?? "", status: p.status === "open" ? "closed" : "open" });
+  await updateProject(id, { title: p.title, notes: p.notes, status: p.status === "open" ? "closed" : "open" });
   refresh();
 }
 
@@ -172,6 +221,8 @@ export async function deleteProjectAction(fd: FormData) {
   const confirm = str(fd, "confirm");
   const p = await getProject(id);
   if (!p || confirm !== p.company) return;
+  // a POST must never be left without its PRE
+  if (p.phase === "PRE" && (await getCompanyProjects(p.company_key || companyKey(p.company))).some((x) => x.phase === "POST")) return;
   await deleteProject(id);
   redirect("/admin/projects");
 }

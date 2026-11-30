@@ -16,9 +16,19 @@ export function FormMessage({ state }: { state: FormState }) {
   );
 }
 
-export function SubmitButton({ pending, children, className = "btn-primary w-full" }: { pending: boolean; children: React.ReactNode; className?: string }) {
+export function SubmitButton({
+  pending,
+  children,
+  className = "btn-primary w-full",
+  disabled = false,
+}: {
+  pending: boolean;
+  children: React.ReactNode;
+  className?: string;
+  disabled?: boolean;
+}) {
   return (
-    <button type="submit" className={className} disabled={pending}>
+    <button type="submit" className={className} disabled={pending || disabled}>
       {pending && <Loader2 className="size-4 animate-spin" />}
       {children}
     </button>

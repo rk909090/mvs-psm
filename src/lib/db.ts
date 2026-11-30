@@ -2,6 +2,7 @@ import "server-only";
 import { connection } from "next/server";
 import path from "node:path";
 import fs from "node:fs";
+import { companyKey } from "./company";
 
 /**
  * Minimal database adapter.
@@ -168,13 +169,56 @@ async function createDriver(): Promise<Driver> {
 
 const g = globalThis as unknown as { __mvsDb?: Promise<Driver> };
 
+/**
+ * Idempotent migrations for databases created by earlier versions.
+ * 1. projects.company_key (normalised company name), back-filled from projects.company.
+ * 2. UNIQUE (company_key, phase): at most one PRE and one POST per company, enforced by the database.
+ */
+async function migrate(d: Driver) {
+  const hasColumn =
+    d.dialect === "sqlite"
+      ? (await d.all<{ name: string }>("PRAGMA table_info(projects)")).some((c) => c.name === "company_key")
+      : Number(
+          (
+            await d.all<{ c: number }>(
+              "SELECT COUNT(*) AS c FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'projects' AND COLUMN_NAME = 'company_key'",
+            )
+          )[0]?.c ?? 0,
+        ) > 0;
+  if (!hasColumn) await d.run("ALTER TABLE projects ADD COLUMN company_key VARCHAR(190)");
+
+  const missing = await d.all<{ id: number; company: string }>("SELECT id, company FROM projects WHERE company_key IS NULL OR company_key = ''");
+  for (const r of missing) await d.run("UPDATE projects SET company_key = ? WHERE id = ?", [companyKey(String(r.company)), r.id]);
+
+  try {
+    if (d.dialect === "sqlite") {
+      await d.run("CREATE UNIQUE INDEX IF NOT EXISTS ux_projects_company_phase ON projects(company_key, phase)");
+    } else {
+      const idx = await d.all<{ c: number }>(
+        "SELECT COUNT(*) AS c FROM information_schema.STATISTICS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'projects' AND INDEX_NAME = 'ux_projects_company_phase'",
+      );
+      if (Number(idx[0]?.c ?? 0) === 0) await d.run("CREATE UNIQUE INDEX ux_projects_company_phase ON projects (company_key, phase)");
+    }
+  } catch (e) {
+    // Only possible if older data already holds duplicates; the application checks still prevent new ones.
+    console.error("[mvs] could not create unique index on projects(company_key, phase):", e);
+  }
+}
+
 async function driver(): Promise<Driver> {
   g.__mvsDb ??= (async () => {
     const d = await createDriver();
     for (const stmt of SCHEMA[d.dialect]) await d.run(stmt);
+    await migrate(d);
     return d;
   })();
   return g.__mvsDb;
+}
+
+/** True when an insert/update failed because of a UNIQUE constraint (MySQL or SQLite). */
+export function isUniqueViolation(e: unknown): boolean {
+  const err = e as { code?: string; errno?: number; message?: string };
+  return err?.code === "ER_DUP_ENTRY" || err?.errno === 1062 || /UNIQUE constraint failed/i.test(err?.message ?? "");
 }
 
 /** Every query waits for a real request, so nothing from the database is baked in at build time. */
@@ -201,9 +245,19 @@ export async function runInBackground(sql: string, params: unknown[] = []): Prom
 export const now = () => new Date().toISOString();
 
 /** For the health check: which driver is active and whether a trivial query succeeds. */
-export async function dbHealth(): Promise<{ dialect: Driver["dialect"]; ok: boolean }> {
+export async function dbHealth(): Promise<{ dialect: Driver["dialect"]; ok: boolean; uniqueIndex: boolean }> {
   await connection();
   const d = await driver();
   const rows = await d.all<{ ok: number }>("SELECT 1 AS ok");
-  return { dialect: d.dialect, ok: Number(rows[0]?.ok) === 1 };
+  const idx =
+    d.dialect === "sqlite"
+      ? (await d.all<{ name: string }>("PRAGMA index_list(projects)")).some((i) => i.name === "ux_projects_company_phase")
+      : Number(
+          (
+            await d.all<{ c: number }>(
+              "SELECT COUNT(*) AS c FROM information_schema.STATISTICS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'projects' AND INDEX_NAME = 'ux_projects_company_phase'",
+            )
+          )[0]?.c ?? 0,
+        ) > 0;
+  return { dialect: d.dialect, ok: Number(rows[0]?.ok) === 1, uniqueIndex: idx };
 }

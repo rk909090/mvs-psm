@@ -5,8 +5,9 @@ import { readFileSync } from "node:fs";
 const src = JSON.parse(readFileSync(process.argv[2], "utf8")).data;
 const db = new DatabaseSync(process.env.SQLITE_PATH ?? "./data/mvs.sqlite");
 const now = new Date().toISOString();
-const r = db.prepare("INSERT INTO projects (code, company, title, phase, status, notes, created_at, updated_at) VALUES (?, ?, ?, 'PRE', 'open', ?, ?, ?)")
-  .run("demo" + Math.random().toString(36).slice(2, 8), "PT Contoh Sejahtera (DEMO)", "Management Values Survey 2026", "Data sintetis untuk uji coba", now, now);
+const companyKey = (s) => s.normalize("NFKC").toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim(); // same as src/lib/company.ts
+const r = db.prepare("INSERT INTO projects (code, company, company_key, title, phase, status, notes, created_at, updated_at) VALUES (?, ?, ?, ?, 'PRE', 'open', ?, ?, ?)")
+  .run("demo" + Math.random().toString(36).slice(2, 8), "PT Contoh Sejahtera (DEMO)", companyKey("PT Contoh Sejahtera (DEMO)"), "Management Values Survey 2026", "Data sintetis untuk uji coba", now, now);
 const pid = Number(r.lastInsertRowid);
 const ins = db.prepare("INSERT INTO respondents (project_id, name, email, phone, position, department, level, answers, source, created_at) VALUES (?, ?, NULL, NULL, ?, ?, ?, ?, 'import', ?)");
 const pos = { 1: "Direktur", 2: "Manager", 3: "Supervisor" };

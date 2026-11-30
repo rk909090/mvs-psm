@@ -1,6 +1,7 @@
 import "server-only";
 import { randomBytes } from "node:crypto";
-import { all, get, run, now } from "./db";
+import { all, get, run, now, isUniqueViolation } from "./db";
+import { companyKey } from "./company";
 import {
   groupStats,
   parseAnswers,
@@ -16,6 +17,7 @@ export type Project = {
   id: number;
   code: string;
   company: string;
+  company_key: string;
   title: string;
   phase: "PRE" | "POST";
   status: "open" | "closed";
@@ -71,31 +73,78 @@ function newCode() {
   return Array.from(bytes, (b) => alphabet[b % alphabet.length]).join("");
 }
 
-export async function createProject(input: { company: string; title: string; phase: string; notes?: string }) {
+export class DuplicateProjectError extends Error {}
+
+/**
+ * Inserts a project. The database's UNIQUE (company_key, phase) rejects a second PRE or POST for
+ * the same company even when two requests race; that case surfaces as DuplicateProjectError.
+ */
+export async function createProject(input: { company: string; title: string; phase: "PRE" | "POST"; notes?: string; status?: "open" | "closed"; code?: string }) {
   const t = now();
-  const res = await run(
-    "INSERT INTO projects (code, company, title, phase, status, notes, created_at, updated_at) VALUES (?, ?, ?, ?, 'open', ?, ?, ?)",
-    [newCode(), input.company, input.title, input.phase === "POST" ? "POST" : "PRE", input.notes ?? null, t, t],
-  );
-  return res.insertId;
+  try {
+    const res = await run(
+      "INSERT INTO projects (code, company, company_key, title, phase, status, notes, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+      [input.code ?? newCode(), input.company, companyKey(input.company), input.title, input.phase, input.status ?? "open", input.notes ?? null, t, t],
+    );
+    return res.insertId;
+  } catch (e) {
+    if (isUniqueViolation(e)) throw new DuplicateProjectError(`${input.phase} untuk ${input.company} sudah ada.`);
+    throw e;
+  }
 }
 
-export async function updateProject(
-  id: number,
-  input: { company: string; title: string; phase: string; status: string; notes?: string },
-) {
-  await run(
-    "UPDATE projects SET company = ?, title = ?, phase = ?, status = ?, notes = ?, updated_at = ? WHERE id = ?",
-    [
-      input.company,
-      input.title,
-      input.phase === "POST" ? "POST" : "PRE",
-      input.status === "closed" ? "closed" : "open",
-      input.notes ?? null,
-      now(),
-      id,
-    ],
-  );
+/** Title, status and notes of one survey. The phase never changes after creation. */
+export async function updateProject(id: number, input: { title: string; status: string; notes?: string | null }) {
+  await run("UPDATE projects SET title = ?, status = ?, notes = ?, updated_at = ? WHERE id = ?", [
+    input.title,
+    input.status === "closed" ? "closed" : "open",
+    input.notes ?? null,
+    now(),
+    id,
+  ]);
+}
+
+/** All surveys (PRE and/or POST) of one company. */
+export async function getCompanyProjects(key: string) {
+  const rows = await all<Project>("SELECT * FROM projects WHERE company_key = ? ORDER BY phase DESC", [key]);
+  return rows.map(num);
+}
+
+/** Renames a company on both its PRE and POST. */
+export async function renameCompany(oldKey: string, newName: string) {
+  try {
+    await run("UPDATE projects SET company = ?, company_key = ?, updated_at = ? WHERE company_key = ?", [newName, companyKey(newName), now(), oldKey]);
+  } catch (e) {
+    if (isUniqueViolation(e)) throw new DuplicateProjectError(`Nama ${newName} sudah dipakai perusahaan lain.`);
+    throw e;
+  }
+}
+
+export type CompanyCard = {
+  key: string;
+  company: string;
+  pre: Awaited<ReturnType<typeof listProjects>>[number] | null;
+  post: Awaited<ReturnType<typeof listProjects>>[number] | null;
+  updatedAt: string;
+};
+
+/** One entry per company with its PRE and POST survey, most recently updated first. */
+export async function listCompanies(): Promise<CompanyCard[]> {
+  const projects = await listProjects();
+  const map = new Map<string, CompanyCard>();
+  for (const p of projects) {
+    const key = p.company_key || companyKey(p.company);
+    // Legacy duplicates (from before the unique index) get their own card instead of being hidden.
+    let slot = key;
+    for (let n = 2; map.get(slot)?.[p.phase === "POST" ? "post" : "pre"]; n++) slot = `${key}#${n}`;
+    const c = map.get(slot) ?? { key, company: p.company, pre: null, post: null, updatedAt: p.updated_at };
+    if (p.phase === "POST") c.post = p;
+    else c.pre = p;
+    if (p.updated_at > c.updatedAt) c.updatedAt = p.updated_at;
+    if (p.phase === "PRE") c.company = p.company; // PRE carries the canonical spelling
+    map.set(slot, c);
+  }
+  return [...map.values()].sort((a, b) => (a.updatedAt < b.updatedAt ? 1 : -1));
 }
 
 export async function deleteProject(id: number) {
@@ -186,8 +235,8 @@ export async function getProjectResults(projectId: number): Promise<ProjectResul
 }
 
 export async function dashboardTotals() {
-  const p = await get<{ c: number }>("SELECT COUNT(*) AS c FROM projects");
+  const p = await get<{ c: number }>("SELECT COUNT(DISTINCT company_key) AS c FROM projects");
   const o = await get<{ c: number }>("SELECT COUNT(*) AS c FROM projects WHERE status = 'open'");
   const r = await get<{ c: number }>("SELECT COUNT(*) AS c FROM respondents");
-  return { projects: Number(p?.c ?? 0), open: Number(o?.c ?? 0), respondents: Number(r?.c ?? 0) };
+  return { companies: Number(p?.c ?? 0), open: Number(o?.c ?? 0), respondents: Number(r?.c ?? 0) };
 }

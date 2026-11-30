@@ -3,15 +3,16 @@ import Link from "next/link";
 import type { Metadata } from "next";
 import { ArrowRight, ClipboardList, FolderKanban, Plus, Users } from "lucide-react";
 import { requireUser } from "@/lib/auth";
-import { dashboardTotals, listProjects } from "@/lib/data";
+import { dashboardTotals, listCompanies } from "@/lib/data";
+import { toBoard } from "@/lib/board";
 import { EmptyState, PageHeader, PageSkeleton, Stat } from "@/components/ui";
-import { ProjectList } from "@/components/project-list";
+import { CompanyBoard } from "@/components/company-board";
 
 export const metadata: Metadata = { title: "Dashboard" };
 
 async function Content() {
   const user = await requireUser();
-  const [totals, projects] = await Promise.all([dashboardTotals(), listProjects()]);
+  const [totals, companies] = await Promise.all([dashboardTotals(), listCompanies()]);
   const first = user.name.split(" ")[0];
   return (
     <>
@@ -26,20 +27,20 @@ async function Content() {
         }
       />
       <div className="mb-8 grid gap-4 sm:grid-cols-3">
-        <Stat label="Total proyek" value={totals.projects} icon={<FolderKanban className="size-4" />} />
+        <Stat label="Perusahaan" value={totals.companies} sub="klien terdaftar" icon={<FolderKanban className="size-4" />} />
         <Stat label="Survei dibuka" value={totals.open} sub="sedang menerima jawaban" icon={<ClipboardList className="size-4" />} />
         <Stat label="Total responden" value={totals.respondents} sub="dari semua proyek" icon={<Users className="size-4" />} />
       </div>
       <div className="mb-3 flex items-center justify-between">
-        <h2 className="text-base font-semibold">Proyek terbaru</h2>
-        {projects.length > 6 && (
+        <h2 className="text-base font-semibold">Perusahaan terbaru</h2>
+        {companies.length > 6 && (
           <Link href="/admin/projects" className="inline-flex items-center gap-1 text-sm font-medium text-primary hover:underline">
             Lihat semua <ArrowRight className="size-4" />
           </Link>
         )}
       </div>
-      {projects.length ? (
-        <ProjectList projects={projects.slice(0, 6)} />
+      {companies.length ? (
+        <CompanyBoard companies={toBoard(companies.slice(0, 6))} showControls={false} />
       ) : (
         <EmptyState
           icon={<FolderKanban className="size-6" />}

@@ -1,26 +1,34 @@
 import "server-only";
-import { get, run, now } from "./db";
-import { insertRespondent } from "./data";
+import { createProject, getCompanyProjects, insertRespondent } from "./data";
+import { companyKey } from "./company";
 import { DEMO_COMPANY, generateDemo } from "./demo-generator";
 
 export { DEMO_COMPANY };
 
-/** Inserts the demo PRE and POST projects unless they already exist. Returns the PRE project id. */
+/**
+ * Inserts the demo company's PRE and POST surveys. A phase that already exists is left untouched,
+ * so the demo never duplicates (the database also enforces one PRE and one POST per company).
+ * Returns the PRE project id.
+ */
 export async function seedDemo(): Promise<{ preId: number; created: boolean }> {
-  const existing = await get<{ id: number }>("SELECT id FROM projects WHERE company = ? AND phase = 'PRE' ORDER BY id LIMIT 1", [DEMO_COMPANY]);
-  if (existing) return { preId: Number(existing.id), created: false };
+  const existing = await getCompanyProjects(companyKey(DEMO_COMPANY));
+  const has = (phase: "PRE" | "POST") => existing.find((p) => p.phase === phase);
+  if (has("PRE") && has("POST")) return { preId: has("PRE")!.id, created: false };
   const rounds = generateDemo();
-  let preId = 0;
+  let preId = has("PRE")?.id ?? 0;
   for (const phase of ["PRE", "POST"] as const) {
-    const t = now();
-    const code = `demo-sja-${phase.toLowerCase()}-${Math.random().toString(36).slice(2, 8)}`;
-    const p = await run(
-      "INSERT INTO projects (code, company, title, phase, status, notes, created_at, updated_at) VALUES (?, ?, ?, ?, 'closed', ?, ?, ?)",
-      [code, DEMO_COMPANY, `MVS ${phase} Leadership Program 2026`, phase, "Data DUMMY untuk contoh tampilan PRE vs POST. Aman dihapus.", t, t],
-    );
-    if (phase === "PRE") preId = p.insertId;
+    if (has(phase)) continue;
+    const id = await createProject({
+      company: DEMO_COMPANY,
+      title: `MVS ${phase} Leadership Program 2026`,
+      phase,
+      status: "closed",
+      notes: "Data DUMMY untuk contoh tampilan PRE vs POST. Aman dihapus.",
+      code: `demo-sja-${phase.toLowerCase()}-${Math.random().toString(36).slice(2, 8)}`,
+    });
+    if (phase === "PRE") preId = id;
     for (const r of rounds[phase]) {
-      await insertRespondent({ projectId: p.insertId, name: r.name, position: r.title, department: r.dept, level: r.level, answers: r.answers.join(""), source: "import" });
+      await insertRespondent({ projectId: id, name: r.name, position: r.title, department: r.dept, level: r.level, answers: r.answers.join(""), source: "import" });
     }
   }
   return { preId, created: true };

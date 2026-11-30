@@ -97,11 +97,12 @@ if (process.argv.includes("--seed-local")) {
   const { DatabaseSync } = await import("node:sqlite");
   const db = new DatabaseSync(process.env.SQLITE_PATH ?? "./data/mvs.sqlite");
   const now = new Date().toISOString();
+  const companyKey = (s) => s.normalize("NFKC").toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim(); // same as src/lib/company.ts
   for (const [phase, rows] of Object.entries(rounds)) {
     const code = `demo-sja-${phase.toLowerCase()}-${Math.random().toString(36).slice(2, 6)}`;
     const p = db
-      .prepare("INSERT INTO projects (code, company, title, phase, status, notes, created_at, updated_at) VALUES (?, ?, ?, ?, 'closed', ?, ?, ?)")
-      .run(code, COMPANY, `MVS ${phase} Leadership Program 2026`, phase, "Data DUMMY untuk contoh tampilan PRE vs POST", now, now);
+      .prepare("INSERT INTO projects (code, company, company_key, title, phase, status, notes, created_at, updated_at) VALUES (?, ?, ?, ?, ?, 'closed', ?, ?, ?)")
+      .run(code, COMPANY, companyKey(COMPANY), `MVS ${phase} Leadership Program 2026`, phase, "Data DUMMY untuk contoh tampilan PRE vs POST", now, now);
     const ins = db.prepare(
       "INSERT INTO respondents (project_id, name, email, phone, position, department, level, answers, source, created_at) VALUES (?, ?, NULL, NULL, ?, ?, ?, ?, 'import', ?)",
     );

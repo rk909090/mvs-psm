@@ -3,23 +3,25 @@ import Link from "next/link";
 import type { Metadata } from "next";
 import { FolderKanban, Plus } from "lucide-react";
 import { requireUser } from "@/lib/auth";
-import { listProjects } from "@/lib/data";
-import { EmptyState, PageHeader, PageSkeleton } from "@/components/ui";
-import { ProjectList } from "@/components/project-list";
-import { DemoButton } from "@/components/demo-button";
+import { listCompanies } from "@/lib/data";
+import { toBoard } from "@/lib/board";
+import { companyKey } from "@/lib/company";
 import { DEMO_COMPANY } from "@/lib/demo-generator";
+import { EmptyState, PageHeader, PageSkeleton } from "@/components/ui";
+import { CompanyBoard } from "@/components/company-board";
+import { DemoButton } from "@/components/demo-button";
 
 export const metadata: Metadata = { title: "Proyek" };
 
 async function Content() {
   await requireUser();
-  const projects = await listProjects();
-  const hasDemo = projects.some((p) => p.company === DEMO_COMPANY);
+  const companies = await listCompanies();
+  const hasDemo = companies.some((c) => c.key === companyKey(DEMO_COMPANY));
   return (
     <>
       <PageHeader
         title="Proyek"
-        description="Setiap proyek mewakili satu survei MVS untuk satu perusahaan klien."
+        description="Satu kartu untuk setiap perusahaan klien, berisi survei PRE dan POST-nya."
         actions={
           <>
             {!hasDemo && <DemoButton />}
@@ -29,11 +31,11 @@ async function Content() {
           </>
         }
       />
-      {projects.length ? (
-        <ProjectList projects={projects} />
+      {companies.length ? (
+        <CompanyBoard companies={toBoard(companies)} />
       ) : (
         <EmptyState icon={<FolderKanban className="size-6" />} title="Belum ada proyek">
-          Klik “Proyek baru” untuk memulai, atau “Muat data demo” untuk melihat contoh hasil PRE dan POST.
+          Klik “Proyek baru” untuk mendaftarkan perusahaan dan membuat survei PRE, atau “Muat data demo” untuk melihat contoh hasil PRE dan POST.
         </EmptyState>
       )}
     </>
