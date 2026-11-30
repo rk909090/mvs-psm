@@ -1,36 +1,56 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# MVS — Management Values Survey (web app)
 
-## Getting Started
+Aplikasi web pengganti master Excel **IMPAC MVS II** dan formulir online:
 
-First, run the development server:
+- **Peserta** mengisi survei 82 pernyataan lewat tautan unik per proyek. Tampilannya ramah HP, jawaban tersimpan otomatis, dan tersedia teks Inggris.
+- **Admin** langsung melihat hasilnya: persentil per skala dan level, Value Matrix, Skill Inventory, profil individu, analisis item, impor CSV dari formulir lama, serta ekspor CSV.
+
+Perhitungan mengikuti master Excel. Tabel normanya disalin sel per sel ke `src/lib/mvs/data.ts`. Bedanya, kesalahan rumus di Excel sudah diperbaiki (lihat menu **Panduan skoring** di aplikasi). Mesin skoring (`src/lib/mvs/engine.ts`) sudah diuji dengan 345 responden sintetis dan hasilnya identik dengan Excel, setelah koreksi bug.
+
+## Teknologi
+
+- Next.js 16 (App Router, Cache Components), React 19, Tailwind CSS 4
+- Database: **MySQL** di produksi, **SQLite** bawaan Node.js untuk pengembangan lokal. SQL yang dipakai sama untuk keduanya.
+- Tanpa ORM. Tabel dibuat otomatis saat aplikasi pertama kali berjalan.
+
+## Menjalankan di lokal
 
 ```bash
+npm install
 npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
 ```
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+Buka http://localhost:3000. Pada kunjungan pertama Anda diminta membuat akun admin (halaman `/setup`).
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+Data contoh (opsional):
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
+```bash
+node scripts/seed-demo.mjs data/synthetic.json
+```
 
-## Learn More
+## Deploy ke Hostinger (Node.js + MySQL)
 
-To learn more about Next.js, take a look at the following resources:
+Diperlukan paket Hostinger yang mendukung **aplikasi Node.js** (Business / Cloud), Node.js 20.9 atau lebih baru.
 
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
+1. **Buat database MySQL** di hPanel → Databases. Catat nama database, user, dan kata sandinya.
+2. **Buat aplikasi Node.js** di hPanel → Websites → Node.js. Sumbernya bisa dari repositori Git atau upload folder proyek ini, **tanpa** `node_modules`, `.next`, dan `data/`.
+   - Build command: `npm run build`
+   - Start command: `npm start`
+3. **Environment variables**:
+   - `DATABASE_URL=mysql://USER:PASSWORD@127.0.0.1:3306/NAMA_DATABASE`. Gunakan `127.0.0.1` karena aplikasi dan MySQL berada di server yang sama.
+   - `SESSION_SECRET=` berisi string acak ≥ 32 karakter (lihat `.env.example`).
+4. Deploy, buka domain Anda, lalu buat akun admin di `/setup`.
 
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
+Tabel `users`, `projects`, dan `respondents` dibuat otomatis. Skema lengkapnya ada di `src/lib/db.ts`.
 
-## Deploy on Vercel
+## Struktur
 
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
-
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+```
+src/lib/mvs/data.ts      82 pernyataan (ID + EN), item terbalik, item per skala, tabel norma (dihasilkan dari Excel)
+src/lib/mvs/engine.ts    skoring individu & grup (persentil, value matrix, skill inventory, analisis item)
+src/lib/db.ts            adapter MySQL / SQLite + skema
+src/lib/auth.ts          login admin (scrypt + cookie bertanda tangan HMAC)
+src/app/s/[code]         halaman survei peserta
+src/app/admin            dashboard admin
+src/components/charts.tsx  chart SVG (dirender di server)
+```

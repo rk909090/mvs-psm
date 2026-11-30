@@ -1,26 +1,233 @@
 @import "tailwindcss";
 
+/* ---------- Design tokens ---------- */
 :root {
-  --background: #ffffff;
-  --foreground: #171717;
-}
+  color-scheme: light;
+  --bg: #f5f6f8;
+  --surface: #ffffff;
+  --surface-2: #f8f9fb;
+  --surface-3: #eef0f4;
+  --border: #e5e7ec;
+  --border-strong: #d3d7df;
+  --text: #0e1320;
+  --text-2: #444b5a;
+  --muted: #7a8193;
+  --primary: #4f46e5;
+  --primary-hover: #4338ca;
+  --primary-soft: #eef0ff;
+  --primary-ink: #3730a3;
+  --success: #0a7d3b;
+  --success-soft: #e7f6ed;
+  --danger: #c53030;
+  --danger-soft: #fdecec;
+  --warning-soft: #fff6e0;
+  --warning-ink: #8a5a00;
+  --ring: rgba(79, 70, 229, 0.35);
 
-@theme inline {
-  --color-background: var(--background);
-  --color-foreground: var(--foreground);
-  --font-sans: var(--font-geist-sans);
-  --font-mono: var(--font-geist-mono);
+  /* chart roles (dataviz reference palette, validated) */
+  --series-1: #2a78d6; /* Direktur */
+  --series-2: #eb6834; /* Manager */
+  --series-3: #1baf7a; /* Supervisor */
+  --agree: #2a78d6;
+  --disagree: #e34948;
+  --neutral-seg: #cfd2d9;
+  --grid: #eceef2;
+  --axis: #c9cdd6;
+  --band-1: #f3f6fb;
+  --band-2: #e9f0fa;
+  --band-3: #dde8f8;
+  --cat-survival: #86b6ef;
+  --cat-functional: #3987e5;
+  --cat-team: #184f95;
+  --shadow: 0 1px 2px rgba(16, 24, 40, 0.04), 0 1px 3px rgba(16, 24, 40, 0.06);
+  --shadow-lg: 0 12px 32px -12px rgba(16, 24, 40, 0.18);
 }
 
 @media (prefers-color-scheme: dark) {
   :root {
-    --background: #0a0a0a;
-    --foreground: #ededed;
+    color-scheme: dark;
+    --bg: #0b0d12;
+    --surface: #12151c;
+    --surface-2: #161a22;
+    --surface-3: #1d222c;
+    --border: #232835;
+    --border-strong: #2f3543;
+    --text: #eceef3;
+    --text-2: #b8bfcd;
+    --muted: #868ea1;
+    --primary: #7c74ff;
+    --primary-hover: #8f88ff;
+    --primary-soft: #1d1b3a;
+    --primary-ink: #c4c0ff;
+    --success: #34c46e;
+    --success-soft: #0f2a1b;
+    --danger: #f07070;
+    --danger-soft: #2e1415;
+    --warning-soft: #2b2310;
+    --warning-ink: #f2c25c;
+    --ring: rgba(124, 116, 255, 0.45);
+
+    --series-1: #3987e5;
+    --series-2: #d95926;
+    --series-3: #199e70;
+    --agree: #3987e5;
+    --disagree: #e66767;
+    --neutral-seg: #3b4150;
+    --grid: #1f2430;
+    --axis: #343a48;
+    --band-1: #141922;
+    --band-2: #172030;
+    --band-3: #1a2840;
+    --cat-survival: #6da7ec;
+    --cat-functional: #2a78d6;
+    --cat-team: #1c5cab;
+    --shadow: 0 1px 2px rgba(0, 0, 0, 0.4);
+    --shadow-lg: 0 16px 40px -12px rgba(0, 0, 0, 0.6);
   }
 }
 
+@theme inline {
+  --color-bg: var(--bg);
+  --color-surface: var(--surface);
+  --color-surface-2: var(--surface-2);
+  --color-surface-3: var(--surface-3);
+  --color-line: var(--border);
+  --color-line-strong: var(--border-strong);
+  --color-ink: var(--text);
+  --color-ink-2: var(--text-2);
+  --color-muted: var(--muted);
+  --color-primary: var(--primary);
+  --color-primary-hover: var(--primary-hover);
+  --color-primary-soft: var(--primary-soft);
+  --color-primary-ink: var(--primary-ink);
+  --color-success: var(--success);
+  --color-success-soft: var(--success-soft);
+  --color-danger: var(--danger);
+  --color-danger-soft: var(--danger-soft);
+  --color-warning-soft: var(--warning-soft);
+  --color-warning-ink: var(--warning-ink);
+  --color-s1: var(--series-1);
+  --color-s2: var(--series-2);
+  --color-s3: var(--series-3);
+  --font-sans: var(--font-jakarta), ui-sans-serif, system-ui, "Segoe UI", sans-serif;
+  --shadow-card: var(--shadow);
+  --shadow-pop: var(--shadow-lg);
+}
+
+html,
 body {
-  background: var(--background);
-  color: var(--foreground);
-  font-family: Arial, Helvetica, sans-serif;
+  background: var(--bg);
+  color: var(--text);
+}
+body {
+  font-family: var(--font-sans);
+  -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
+}
+::selection {
+  background: var(--primary-soft);
+}
+:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: 2px;
+}
+.tabular {
+  font-variant-numeric: tabular-nums;
+}
+
+/* ---------- Components ---------- */
+@utility card {
+  @apply rounded-2xl border border-line bg-surface shadow-card;
+}
+@utility btn {
+  @apply inline-flex items-center justify-center gap-2 rounded-xl px-4 h-10 text-sm font-semibold transition-colors whitespace-nowrap cursor-pointer disabled:opacity-50 disabled:pointer-events-none;
+}
+@utility btn-primary {
+  @apply btn bg-primary text-white hover:bg-primary-hover;
+}
+@utility btn-secondary {
+  @apply btn border border-line-strong bg-surface text-ink hover:bg-surface-3;
+}
+@utility btn-ghost {
+  @apply btn text-ink-2 hover:bg-surface-3 hover:text-ink;
+}
+@utility btn-danger {
+  @apply btn bg-danger-soft text-danger hover:brightness-95;
+}
+@utility btn-sm {
+  @apply h-8 px-3 text-xs rounded-lg;
+}
+@utility input {
+  @apply w-full h-11 rounded-xl border border-line-strong bg-surface px-3.5 text-sm text-ink placeholder:text-muted transition-shadow focus:outline-none focus:border-primary focus:ring-4 focus:ring-[var(--ring)];
+}
+@utility label {
+  @apply block text-sm font-medium text-ink mb-1.5;
+}
+@utility hint {
+  @apply text-xs text-muted mt-1.5;
+}
+@utility badge {
+  @apply inline-flex items-center gap-1 rounded-full px-2.5 h-6 text-xs font-semibold whitespace-nowrap;
+}
+@utility table-base {
+  @apply w-full text-sm;
+  & th {
+    @apply text-left text-xs font-semibold uppercase tracking-wide text-muted px-4 py-3 bg-surface-2 border-b border-line whitespace-nowrap;
+  }
+  & td {
+    @apply px-4 py-3 border-b border-line align-middle;
+  }
+  & tbody tr:last-child td {
+    @apply border-b-0;
+  }
+  & tbody tr:hover td {
+    @apply bg-surface-2;
+  }
+}
+textarea.input {
+  height: auto;
+  padding-top: 0.625rem;
+  padding-bottom: 0.625rem;
+}
+
+/* ---------- Charts ---------- */
+.chart text {
+  fill: var(--muted);
+  font-size: 11px;
+  font-family: var(--font-sans);
+}
+.chart .t-strong {
+  fill: var(--text);
+  font-weight: 600;
+}
+.chart .t-2 {
+  fill: var(--text-2);
+}
+.chart [data-tip] {
+  cursor: default;
+  transition: opacity 120ms;
+}
+.chart:hover [data-tip]:not(:hover) {
+  opacity: 0.85;
+}
+
+/* ---------- Print ---------- */
+@media print {
+  :root {
+    color-scheme: light;
+  }
+  .no-print {
+    display: none !important;
+  }
+  body,
+  html {
+    background: #fff !important;
+  }
+  .card {
+    box-shadow: none !important;
+    break-inside: avoid;
+  }
+  main {
+    padding: 0 !important;
+  }
 }
