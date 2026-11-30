@@ -3,6 +3,10 @@
 import { timingSafeEqual } from "node:crypto";
 import { redirect } from "next/navigation";
 import { refresh } from "next/cache";
+import { after } from "next/server";
+import { DEFAULT_MODEL, deleteStoredKey, getAiConfig, saveAiConfig } from "@/lib/ai/config";
+import { AiError, checkKey } from "@/lib/ai/openrouter";
+import { startAnalysis } from "@/lib/ai/analyses";
 import {
   createUser,
   deleteUser,
@@ -309,4 +313,56 @@ export async function submitSurveyAction(payload: {
     answers: serializeAnswers(answers.map(Number)),
   });
   redirect(`/s/${project.code}/selesai`);
+}
+
+/* ---------------- AI analysis (OpenRouter) ---------------- */
+
+export async function saveAiSettingsAction(_: FormState, fd: FormData): Promise<FormState> {
+  await requireUser();
+  const apiKey = String(fd.get("apiKey") ?? "").trim();
+  const model = str(fd, "model", 120) || DEFAULT_MODEL;
+  const effort = str(fd, "effort", 10);
+  const guidance = String(fd.get("guidance") ?? "").slice(0, 20000);
+  if (apiKey) {
+    // verify before storing so a typo never replaces a working key
+    try {
+      await checkKey(apiKey);
+    } catch (e) {
+      return { error: e instanceof AiError ? e.message : "API key tidak bisa diverifikasi ke OpenRouter." };
+    }
+  }
+  await saveAiConfig({ apiKey: apiKey || undefined, model, effort, guidance });
+  refresh();
+  return { ok: apiKey ? "API key terverifikasi dan pengaturan tersimpan." : "Pengaturan tersimpan." };
+}
+
+export async function testAiKeyAction(): Promise<FormState> {
+  await requireUser();
+  const cfg = await getAiConfig();
+  if (!cfg.apiKey) return { error: cfg.keyUnreadable ? "API key tersimpan tidak bisa dibaca. Masukkan ulang." : "Belum ada API key." };
+  try {
+    const k = await checkKey(cfg.apiKey);
+    const remaining = k.limitRemaining === null ? "tanpa batas kredit pada key" : "sisa batas key USD " + k.limitRemaining.toFixed(2);
+    return { ok: "Koneksi berhasil" + (k.label ? ` (key "${k.label}")` : "") + ": " + remaining + "." };
+  } catch (e) {
+    return { error: e instanceof AiError ? e.message : "Tidak bisa terhubung ke OpenRouter." };
+  }
+}
+
+export async function deleteAiKeyAction() {
+  await requireUser();
+  await deleteStoredKey();
+  refresh();
+}
+
+export async function generateAnalysisAction(_: FormState, fd: FormData): Promise<FormState> {
+  const user = await requireUser();
+  const scope = fd.get("scope") === "compare" ? "compare" : "project";
+  const projectId = Number(fd.get("projectId"));
+  const otherId = scope === "compare" ? Number(fd.get("otherId")) || null : null;
+  const started = await startAnalysis(scope, projectId, otherId, user.id);
+  if ("error" in started) return { error: started.error };
+  after(started.job); // the model call runs after this response, so a slow answer never times the request out
+  refresh();
+  return { ok: "Analisis sedang dibuat. Biasanya selesai dalam 1–3 menit; halaman ini akan diperbarui otomatis." };
 }

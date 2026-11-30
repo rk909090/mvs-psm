@@ -28,6 +28,15 @@ Data contoh (opsional):
 node scripts/seed-demo.mjs data/synthetic.json
 ```
 
+## Analisis naratif AI (OpenRouter)
+
+- Analisis tersedia di tab **Ringkasan** setiap proyek (PRE/POST) dan di tab **Perbandingan**. AI hanya dipanggil saat tombol "Buat/Perbarui analisis" ditekan; hasilnya disimpan di tabel `analyses`.
+- **Model:** `anthropic/claude-opus-5.5` (ID diverifikasi dari `GET https://openrouter.ai/api/v1/models`). Endpoint: `POST /api/v1/chat/completions` dengan `reasoning: { effort, exclude: true }`. Reasoning wajib aktif untuk model ini, dan `temperature` tidak dikirim karena tidak didukung.
+- **API key:** diisi admin di menu **Analisis AI**. Key diverifikasi lewat `GET /api/v1/key` lalu disimpan terenkripsi (AES-256-GCM, kunci diturunkan dari `SESSION_SECRET`). Variabel lingkungan `OPENROUTER_API_KEY`, bila ada, didahulukan.
+- **Privasi:** yang dikirim hanya angka agregat per level dan per pernyataan. Nama, email, nomor WA, dan nama perusahaan tidak dikirim.
+- **Prompt** (`src/lib/ai/prompt.ts`): metode MVS dijelaskan sesuai instrumen (skala dan itemnya, arah jawaban tepat, persentil norma, Value Matrix, Skill Inventory). Model dilarang mengarang angka atau mengklaim landasan teori, karena dokumen sumber tidak memuat teorinya. Panduan interpretasi tambahan (mis. manual IMPAC) bisa ditempel di menu Analisis AI.
+- **Proses:** panggilan model berjalan di latar belakang dengan `after()` dari `next/server`, sehingga tidak terkena batas waktu HTTP. Halaman memeriksa status setiap 5 detik. Analisis yang datanya sudah berubah ditandai "perlu diperbarui".
+
 ## Deploy (produksi)
 
 Live di **https://mvs.humplus.com**. Server: akun Hostinger HPI `u183414973` (Cloud), aplikasi Node.js 24, database MySQL `u183414973_mvs`.

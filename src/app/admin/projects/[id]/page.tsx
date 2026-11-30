@@ -5,7 +5,8 @@ import { Download, Link2, Users } from "lucide-react";
 import { requireUser } from "@/lib/auth";
 import { getProject, getProjectResults } from "@/lib/data";
 import { CATEGORIES, SCALES } from "@/lib/mvs/engine";
-import { Card, EmptyState, LevelTag, PageSkeleton } from "@/components/ui";
+import { Card, EmptyState, LevelTag, PageSkeleton, Skeleton } from "@/components/ui";
+import { AnalysisSection } from "@/components/analysis-section";
 import { InventoryBar, LEVEL_COLOR, Legend, ScaleChart, SkillInventoryChart, ValueMatrixChart } from "@/components/charts";
 import { PrintButton } from "@/components/print-button";
 
@@ -66,6 +67,10 @@ async function Content({ params }: { params: Promise<{ id: string }> }) {
           <PrintButton />
         </div>
       </div>
+
+      <Suspense fallback={<Skeleton className="h-40" />}>
+        <AnalysisSection scope="project" projectId={project.id} title={`Analisis naratif hasil ${project.phase} (AI)`} />
+      </Suspense>
 
       <Card
         title="Appropriate Response · persentil per skala"

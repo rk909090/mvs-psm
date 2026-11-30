@@ -49,6 +49,27 @@ const SCHEMA: Record<Driver["dialect"], string[]> = {
       source VARCHAR(10) NOT NULL DEFAULT 'form',
       created_at VARCHAR(30) NOT NULL)`,
     `CREATE INDEX IF NOT EXISTS idx_respondents_project ON respondents(project_id)`,
+    `CREATE TABLE IF NOT EXISTS settings (
+      name VARCHAR(100) PRIMARY KEY,
+      value TEXT,
+      updated_at VARCHAR(30) NOT NULL)`,
+    `CREATE TABLE IF NOT EXISTS analyses (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      scope VARCHAR(10) NOT NULL,
+      project_id INTEGER NOT NULL,
+      other_project_id INTEGER,
+      status VARCHAR(10) NOT NULL,
+      model VARCHAR(120),
+      content TEXT,
+      error TEXT,
+      input_hash VARCHAR(64),
+      cost VARCHAR(20),
+      tokens_in INTEGER,
+      tokens_out INTEGER,
+      created_by INTEGER,
+      created_at VARCHAR(30) NOT NULL,
+      updated_at VARCHAR(30) NOT NULL)`,
+    `CREATE INDEX IF NOT EXISTS idx_analyses_target ON analyses(scope, project_id, other_project_id)`,
   ],
   mysql: [
     `CREATE TABLE IF NOT EXISTS users (
@@ -82,6 +103,29 @@ const SCHEMA: Record<Driver["dialect"], string[]> = {
       source VARCHAR(10) NOT NULL DEFAULT 'form',
       created_at VARCHAR(30) NOT NULL,
       INDEX idx_respondents_project (project_id)
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4`,
+    `CREATE TABLE IF NOT EXISTS settings (
+      name VARCHAR(100) PRIMARY KEY,
+      value TEXT,
+      updated_at VARCHAR(30) NOT NULL
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4`,
+    `CREATE TABLE IF NOT EXISTS analyses (
+      id INT AUTO_INCREMENT PRIMARY KEY,
+      scope VARCHAR(10) NOT NULL,
+      project_id INT NOT NULL,
+      other_project_id INT,
+      status VARCHAR(10) NOT NULL,
+      model VARCHAR(120),
+      content MEDIUMTEXT,
+      error TEXT,
+      input_hash VARCHAR(64),
+      cost VARCHAR(20),
+      tokens_in INT,
+      tokens_out INT,
+      created_by INT,
+      created_at VARCHAR(30) NOT NULL,
+      updated_at VARCHAR(30) NOT NULL,
+      INDEX idx_analyses_target (scope, project_id, other_project_id)
     ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4`,
   ],
 };
@@ -143,6 +187,14 @@ export async function get<T = Row>(sql: string, params: unknown[] = []): Promise
 }
 export async function run(sql: string, params: unknown[] = []): Promise<RunResult> {
   await connection();
+  return (await driver()).run(sql, params);
+}
+
+/**
+ * Same as run(), for background work scheduled with next/server `after()`, which runs once the
+ * response is finished — outside the request where connection() applies.
+ */
+export async function runInBackground(sql: string, params: unknown[] = []): Promise<RunResult> {
   return (await driver()).run(sql, params);
 }
 

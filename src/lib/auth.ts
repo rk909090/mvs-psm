@@ -10,7 +10,8 @@ import { all, get, run, now } from "./db";
 const COOKIE = "mvs_session";
 const MAX_AGE = 60 * 60 * 12; // 12 hours
 
-function secret(): string {
+/** Server-side secret (SESSION_SECRET or the persisted fallback); also used to encrypt stored settings. */
+export function serverSecret(): string {
   if (process.env.SESSION_SECRET && process.env.SESSION_SECRET.length >= 32) return process.env.SESSION_SECRET;
   // Fallback: a random secret persisted next to the SQLite file (set SESSION_SECRET in production).
   const file = path.resolve(/*turbopackIgnore: true*/ path.dirname(process.env.SQLITE_PATH ?? "./data/mvs.sqlite"), ".session-secret");
@@ -38,7 +39,7 @@ export function verifyPassword(password: string, stored: string): boolean {
   return timingSafeEqual(expected, actual);
 }
 
-const sign = (payload: string) => createHmac("sha256", secret()).update(payload).digest("base64url");
+const sign = (payload: string) => createHmac("sha256", serverSecret()).update(payload).digest("base64url");
 
 function makeToken(userId: number) {
   const payload = `${userId}.${Math.floor(Date.now() / 1000) + MAX_AGE}`;
