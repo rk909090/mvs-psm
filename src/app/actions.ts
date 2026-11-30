@@ -5,6 +5,9 @@ import { redirect } from "next/navigation";
 import { refresh } from "next/cache";
 import {
   createUser,
+  deleteUser,
+  emailTaken,
+  listUsers,
   endSession,
   findUserForLogin,
   hasUsers,
@@ -80,6 +83,44 @@ export async function changePasswordAction(_: FormState, fd: FormData): Promise<
   if (next.length < 8) return { error: "Kata sandi baru minimal 8 karakter." };
   await updatePassword(user.id, next);
   return { ok: "Kata sandi berhasil diubah." };
+}
+
+/* ---------------- user management (every user is a full administrator) ---------------- */
+
+export async function addUserAction(_: FormState, fd: FormData): Promise<FormState> {
+  await requireUser();
+  const name = str(fd, "name");
+  const email = str(fd, "email").toLowerCase();
+  const password = String(fd.get("password") ?? "");
+  const fields = { name, email };
+  if (!name) return { error: "Nama wajib diisi.", fields };
+  if (!isEmail(email)) return { error: "Format email tidak valid.", fields };
+  if (password.length < 8) return { error: "Kata sandi awal minimal 8 karakter.", fields };
+  if (await emailTaken(email)) return { error: "Email ini sudah terdaftar.", fields };
+  await createUser(name, email, password);
+  refresh();
+  return { ok: `Pengguna ${name} berhasil ditambahkan. Berikan email dan kata sandi awal kepadanya secara pribadi.` };
+}
+
+export async function resetUserPasswordAction(_: FormState, fd: FormData): Promise<FormState> {
+  const me = await requireUser();
+  const id = Number(fd.get("id"));
+  const password = String(fd.get("password") ?? "");
+  if (id === me.id) return { error: "Untuk akun Anda sendiri, gunakan menu Akun." };
+  if (password.length < 8) return { error: "Kata sandi baru minimal 8 karakter." };
+  const exists = await get<{ id: number }>("SELECT id FROM users WHERE id = ?", [id]);
+  if (!exists) return { error: "Pengguna tidak ditemukan." };
+  await updatePassword(id, password);
+  return { ok: "Kata sandi pengguna berhasil diganti." };
+}
+
+export async function deleteUserAction(fd: FormData) {
+  const me = await requireUser();
+  const id = Number(fd.get("id"));
+  if (!id || id === me.id) return; // never delete yourself
+  if ((await listUsers()).length <= 1) return; // keep at least one administrator
+  await deleteUser(id);
+  refresh();
 }
 
 /* ---------------- projects ---------------- */

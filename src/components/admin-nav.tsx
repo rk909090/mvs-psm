@@ -2,12 +2,13 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { FolderKanban, LayoutDashboard, Plus, BookOpen } from "lucide-react";
+import { FolderKanban, LayoutDashboard, Plus, BookOpen, Users } from "lucide-react";
 
 const NAV = [
   { href: "/admin", label: "Dashboard", icon: LayoutDashboard, exact: true },
   { href: "/admin/projects", label: "Proyek", icon: FolderKanban },
   { href: "/admin/projects/new", label: "Proyek baru", icon: Plus, exact: true },
+  { href: "/admin/pengguna", label: "Pengguna", icon: Users },
   { href: "/admin/panduan", label: "Panduan skoring", icon: BookOpen },
 ];
 

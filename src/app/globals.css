@@ -43,49 +43,6 @@
   --shadow-lg: 0 12px 32px -12px rgba(16, 24, 40, 0.18);
 }
 
-@media (prefers-color-scheme: dark) {
-  :root {
-    color-scheme: dark;
-    --bg: #0b0d12;
-    --surface: #12151c;
-    --surface-2: #161a22;
-    --surface-3: #1d222c;
-    --border: #232835;
-    --border-strong: #2f3543;
-    --text: #eceef3;
-    --text-2: #b8bfcd;
-    --muted: #868ea1;
-    --primary: #7c74ff;
-    --primary-hover: #8f88ff;
-    --primary-soft: #1d1b3a;
-    --primary-ink: #c4c0ff;
-    --success: #34c46e;
-    --success-soft: #0f2a1b;
-    --danger: #f07070;
-    --danger-soft: #2e1415;
-    --warning-soft: #2b2310;
-    --warning-ink: #f2c25c;
-    --ring: rgba(124, 116, 255, 0.45);
-
-    --series-1: #3987e5;
-    --series-2: #d95926;
-    --series-3: #199e70;
-    --agree: #3987e5;
-    --disagree: #e66767;
-    --neutral-seg: #3b4150;
-    --grid: #1f2430;
-    --axis: #343a48;
-    --band-1: #141922;
-    --band-2: #172030;
-    --band-3: #1a2840;
-    --cat-survival: #6da7ec;
-    --cat-functional: #2a78d6;
-    --cat-team: #1c5cab;
-    --shadow: 0 1px 2px rgba(0, 0, 0, 0.4);
-    --shadow-lg: 0 16px 40px -12px rgba(0, 0, 0, 0.6);
-  }
-}
-
 @theme inline {
   --color-bg: var(--bg);
   --color-surface: var(--surface);
@@ -171,8 +128,11 @@ body {
 }
 @utility table-base {
   @apply w-full text-sm;
+  & th:not(.text-right):not(.text-center) {
+    text-align: left;
+  }
   & th {
-    @apply text-left text-xs font-semibold uppercase tracking-wide text-muted px-4 py-3 bg-surface-2 border-b border-line whitespace-nowrap;
+    @apply text-xs font-semibold uppercase tracking-wide text-muted px-4 py-3 bg-surface-2 border-b border-line whitespace-nowrap;
   }
   & td {
     @apply px-4 py-3 border-b border-line align-middle;

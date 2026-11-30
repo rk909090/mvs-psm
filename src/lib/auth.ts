@@ -109,6 +109,22 @@ export async function endSession() {
   (await cookies()).delete(COOKIE);
 }
 
+export type UserRow = User & { created_at: string };
+
+export async function listUsers(): Promise<UserRow[]> {
+  const rows = await all<UserRow>("SELECT id, name, email, created_at FROM users ORDER BY created_at ASC");
+  return rows.map((u) => ({ ...u, id: Number(u.id) }));
+}
+
+export async function emailTaken(email: string): Promise<boolean> {
+  const u = await get<{ id: number }>("SELECT id FROM users WHERE email = ?", [email.toLowerCase()]);
+  return Boolean(u);
+}
+
+export async function deleteUser(id: number) {
+  await run("DELETE FROM users WHERE id = ?", [id]);
+}
+
 export async function updatePassword(userId: number, password: string) {
   await run("UPDATE users SET password_hash = ? WHERE id = ?", [hashPassword(password), userId]);
 }
