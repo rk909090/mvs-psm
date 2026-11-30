@@ -28,20 +28,20 @@ Data contoh (opsional):
 node scripts/seed-demo.mjs data/synthetic.json
 ```
 
-## Deploy ke Hostinger (Node.js + MySQL)
+## Deploy (produksi)
 
-Diperlukan paket Hostinger yang mendukung **aplikasi Node.js** (Business / Cloud), Node.js 20.9 atau lebih baru.
+Live di **https://mvs.humplus.com**. Server: akun Hostinger HPI `u183414973` (Cloud), aplikasi Node.js 24, database MySQL `u183414973_mvs`.
 
-1. **Buat database MySQL** di hPanel → Databases. Catat nama database, user, dan kata sandinya.
-2. **Buat aplikasi Node.js** di hPanel → Websites → Node.js. Sumbernya bisa dari repositori Git atau upload folder proyek ini, **tanpa** `node_modules`, `.next`, dan `data/`.
-   - Build command: `npm run build`
-   - Start command: `npm start`
-3. **Environment variables**:
-   - `DATABASE_URL=mysql://USER:PASSWORD@127.0.0.1:3306/NAMA_DATABASE`. Gunakan `127.0.0.1` karena aplikasi dan MySQL berada di server yang sama.
-   - `SESSION_SECRET=` berisi string acak ≥ 32 karakter (lihat `.env.example`).
-4. Deploy, buka domain Anda, lalu buat akun admin di `/setup`.
+- **Build:** `npm run build` (`next build --webpack`). Turbopack gagal di server Hostinger karena loader CSS-nya berjalan di proses Node terpisah, jadi produksi memakai webpack. Pengembangan lokal tetap memakai Turbopack.
+- **Environment variables** (hPanel → Node.js → Environment variables):
+  - `DATABASE_URL` (+ `DB_HOST`, `DB_PORT`, `DB_NAME`, `DB_USER`, `DB_PASSWORD`): koneksi MySQL.
+  - `SESSION_SECRET`: kunci tanda tangan cookie login.
+  - `SETUP_TOKEN`: kode sekali pakai untuk halaman `/setup`. Halaman ini hanya bisa dipakai selama belum ada admin.
+  - Endpoint "replace" di Hostinger menimpa **semua** variabel sekaligus, jadi selalu kirim set lengkapnya.
+- **Cek kesehatan:** `GET /api/health` → `{"ok":true,"db":"mysql"}`.
+- **Deploy ulang:** saat ini dari arsip (`git archive` dari commit terbaru), karena GitHub belum disambungkan di hPanel. Setelah disambungkan (Websites → Manage → Advanced → Git), deploy bisa berjalan otomatis setiap `git push` ke `main`.
 
-Tabel `users`, `projects`, dan `respondents` dibuat otomatis. Skema lengkapnya ada di `src/lib/db.ts`.
+Deploy di server Node.js lain: set `DATABASE_URL`, `SESSION_SECRET`, dan `SETUP_TOKEN`, lalu jalankan `npm run build` dan `npm start`. Tabel dibuat otomatis.
 
 ## Struktur
 
