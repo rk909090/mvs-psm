@@ -4,7 +4,7 @@ import { timingSafeEqual } from "node:crypto";
 import { redirect } from "next/navigation";
 import { refresh } from "next/cache";
 import { after } from "next/server";
-import { DEFAULT_MODEL, deleteStoredKey, getAiConfig, saveAiConfig } from "@/lib/ai/config";
+import { DEFAULT_MODEL, deleteStoredKey, saveAiConfig } from "@/lib/ai/config";
 import { AiError, checkKey } from "@/lib/ai/openrouter";
 import { startAnalysis } from "@/lib/ai/analyses";
 import {
@@ -334,19 +334,6 @@ export async function saveAiSettingsAction(_: FormState, fd: FormData): Promise<
   await saveAiConfig({ apiKey: apiKey || undefined, model, effort, guidance });
   refresh();
   return { ok: apiKey ? "API key terverifikasi dan pengaturan tersimpan." : "Pengaturan tersimpan." };
-}
-
-export async function testAiKeyAction(): Promise<FormState> {
-  await requireUser();
-  const cfg = await getAiConfig();
-  if (!cfg.apiKey) return { error: cfg.keyUnreadable ? "API key tersimpan tidak bisa dibaca. Masukkan ulang." : "Belum ada API key." };
-  try {
-    const k = await checkKey(cfg.apiKey);
-    const remaining = k.limitRemaining === null ? "tanpa batas kredit pada key" : "sisa batas key USD " + k.limitRemaining.toFixed(2);
-    return { ok: "Koneksi berhasil" + (k.label ? ` (key "${k.label}")` : "") + ": " + remaining + "." };
-  } catch (e) {
-    return { error: e instanceof AiError ? e.message : "Tidak bisa terhubung ke OpenRouter." };
-  }
 }
 
 export async function deleteAiKeyAction() {

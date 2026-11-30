@@ -43,8 +43,20 @@ function explain(status: number, body: string): string {
   }
 }
 
+/** fetch() that turns network failures into an AiError carrying the low-level cause (e.g. ENOTFOUND). */
+async function call(url: string, init: RequestInit): Promise<Response> {
+  try {
+    return await fetch(url, init);
+  } catch (e) {
+    if (e instanceof Error && e.name === "TimeoutError") throw e;
+    const cause = (e as { cause?: { code?: string; message?: string } })?.cause;
+    const detail = cause?.code ?? cause?.message ?? (e instanceof Error ? e.message : String(e));
+    throw new AiError(`Tidak bisa terhubung ke OpenRouter (${detail}).`);
+  }
+}
+
 export async function checkKey(apiKey: string) {
-  const res = await fetch(`${BASE}/key`, {
+  const res = await call(`${BASE}/key`, {
     headers: { Authorization: `Bearer ${apiKey}` },
     signal: AbortSignal.timeout(20000),
   });
@@ -62,7 +74,7 @@ export type Completion = { text: string; model: string; cost: number | null; tok
 
 export async function complete(opts: { apiKey: string; model: string; effort: Effort; system: string; user: string }): Promise<Completion> {
   const maxTokens = Math.min(128000, Math.ceil(ANSWER_TOKENS / (1 - REASONING_SHARE[opts.effort])));
-  const res = await fetch(`${BASE}/chat/completions`, {
+  const res = await call(`${BASE}/chat/completions`, {
     method: "POST",
     headers: {
       Authorization: `Bearer ${opts.apiKey}`,

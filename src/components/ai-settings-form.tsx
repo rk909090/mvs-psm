@@ -1,8 +1,8 @@
 "use client";
 
-import { useActionState } from "react";
+import { useActionState, useState } from "react";
 import { PlugZap, Trash2 } from "lucide-react";
-import { deleteAiKeyAction, saveAiSettingsAction, testAiKeyAction } from "@/app/actions";
+import { deleteAiKeyAction, saveAiSettingsAction, type FormState } from "@/app/actions";
 import { FormMessage, SubmitButton } from "./auth-forms";
 
 const EFFORT_LABEL: Record<string, string> = {
@@ -33,7 +33,20 @@ export function AiSettingsForm({
   defaultModel: string;
 }) {
   const [state, action, pending] = useActionState(saveAiSettingsAction, undefined);
-  const [testState, testAction, testing] = useActionState(testAiKeyAction, undefined);
+  const [testState, setTestState] = useState<FormState>(undefined);
+  const [testing, setTesting] = useState(false);
+  const runTest = async () => {
+    setTesting(true);
+    setTestState(undefined);
+    try {
+      const res = await fetch("/admin/ai/test", { cache: "no-store" });
+      setTestState((await res.json()) as FormState);
+    } catch {
+      setTestState({ error: "Tidak bisa menghubungi server aplikasi." });
+    } finally {
+      setTesting(false);
+    }
+  };
   return (
     <div className="grid gap-6">
       <div className="rounded-xl border border-line bg-surface-2 p-4 text-sm">
@@ -45,11 +58,9 @@ export function AiSettingsForm({
           {!keySource && <span className="text-warning-ink">Belum ada API key.</span>}
         </div>
         <div className="mt-3 flex flex-wrap gap-2">
-          <form action={testAction}>
-            <button className="btn-secondary btn-sm" disabled={!keySource || keyUnreadable || testing}>
-              <PlugZap className="size-3.5" /> {testing ? "Menguji…" : "Uji koneksi"}
-            </button>
-          </form>
+          <button type="button" onClick={runTest} className="btn-secondary btn-sm" disabled={!keySource || keyUnreadable || testing}>
+            <PlugZap className="size-3.5" /> {testing ? "Menguji…" : "Uji koneksi"}
+          </button>
           {keySource === "database" && (
             <form
               action={deleteAiKeyAction}
