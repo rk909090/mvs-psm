@@ -147,3 +147,11 @@ export async function run(sql: string, params: unknown[] = []): Promise<RunResul
 }
 
 export const now = () => new Date().toISOString();
+
+/** For the health check: which driver is active and whether a trivial query succeeds. */
+export async function dbHealth(): Promise<{ dialect: Driver["dialect"]; ok: boolean }> {
+  await connection();
+  const d = await driver();
+  const rows = await d.all<{ ok: number }>("SELECT 1 AS ok");
+  return { dialect: d.dialect, ok: Number(rows[0]?.ok) === 1 };
+}

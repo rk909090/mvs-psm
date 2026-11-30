@@ -1,5 +1,6 @@
 "use server";
 
+import { timingSafeEqual } from "node:crypto";
 import { redirect } from "next/navigation";
 import { refresh } from "next/cache";
 import {
@@ -48,6 +49,15 @@ export async function setupAction(_: FormState, fd: FormData): Promise<FormState
   const email = str(fd, "email");
   const password = String(fd.get("password") ?? "");
   const fields = { name, email };
+  // On a public server the first-run page is protected by a one-time code (env SETUP_TOKEN).
+  const expected = process.env.SETUP_TOKEN ?? "";
+  if (expected) {
+    const given = Buffer.from(String(fd.get("token") ?? "").trim());
+    const want = Buffer.from(expected);
+    if (given.length !== want.length || !timingSafeEqual(given, want)) {
+      return { error: "Kode penyiapan salah.", fields };
+    }
+  }
   if (!name) return { error: "Nama wajib diisi.", fields };
   if (!isEmail(email)) return { error: "Format email tidak valid.", fields };
   if (password.length < 8) return { error: "Kata sandi minimal 8 karakter.", fields };

@@ -43,11 +43,18 @@ export function LoginForm() {
   );
 }
 
-export function SetupForm() {
+export function SetupForm({ needsToken = false }: { needsToken?: boolean }) {
   const [state, action, pending] = useActionState(setupAction, undefined);
   return (
     <form action={action} className="space-y-4">
       <FormMessage state={state} />
+      {needsToken && (
+        <div>
+          <label className="label" htmlFor="token">Kode penyiapan</label>
+          <input id="token" name="token" required autoComplete="off" className="input font-mono" />
+          <p className="hint">Kode sekali pakai dari pengelola server, untuk mencegah orang lain mendaftar sebagai admin.</p>
+        </div>
+      )}
       <div>
         <label className="label" htmlFor="name">Nama</label>
         <input id="name" name="name" required className="input" defaultValue={state?.fields?.name} />

@@ -9,7 +9,7 @@ export const metadata: Metadata = { title: "Penyiapan awal" };
 
 async function Gate() {
   if (await hasUsers()) redirect("/login");
-  return <SetupForm />;
+  return <SetupForm needsToken={Boolean(process.env.SETUP_TOKEN)} />;
 }
 
 export default function SetupPage() {
