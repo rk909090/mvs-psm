@@ -250,9 +250,18 @@ export function ImportForm({ projectId }: { projectId: number }) {
       <FormMessage state={state} />
       <label className="flex cursor-pointer flex-col items-center justify-center gap-2 rounded-2xl border-2 border-dashed border-line-strong bg-surface-2 px-4 py-8 text-center transition-colors hover:border-primary hover:bg-primary-soft">
         <Upload className="size-6 text-primary" />
-        <span className="text-sm font-semibold">{fileName || "Pilih file CSV hasil ekspor formulir"}</span>
-        <span className="text-xs text-muted">Kolom: Nama Lengkap, Jabatan, Level (opsional), lalu pernyataan 1–82</span>
-        <input type="file" name="file" accept=".csv,text/csv" className="sr-only" onChange={(e) => setFileName(e.target.files?.[0]?.name ?? "")} required />
+        <span className="text-sm font-semibold">{fileName || "Pilih file Excel (.xlsx) atau CSV hasil ekspor"}</span>
+        <span className="text-xs text-muted">
+          Kolom: Nama/Name, Jabatan/Position, Level, Departemen/Department, Telepon/Phone, lalu pernyataan 1–82 (Q1…Q82 atau “1. …”)
+        </span>
+        <input
+          type="file"
+          name="file"
+          accept=".xlsx,.csv,text/csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+          className="sr-only"
+          onChange={(e) => setFileName(e.target.files?.[0]?.name ?? "")}
+          required
+        />
       </label>
       <div className="grid gap-4 sm:grid-cols-[1fr_auto] sm:items-end">
         <div>

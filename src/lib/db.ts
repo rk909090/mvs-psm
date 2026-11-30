@@ -71,6 +71,18 @@ const SCHEMA: Record<Driver["dialect"], string[]> = {
       created_at VARCHAR(30) NOT NULL,
       updated_at VARCHAR(30) NOT NULL)`,
     `CREATE INDEX IF NOT EXISTS idx_analyses_target ON analyses(scope, project_id, other_project_id)`,
+    `CREATE TABLE IF NOT EXISTS employees (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      company_key VARCHAR(190) NOT NULL,
+      name VARCHAR(190) NOT NULL,
+      name_key VARCHAR(190) NOT NULL,
+      position VARCHAR(190),
+      level INTEGER,
+      department VARCHAR(190),
+      phone VARCHAR(40),
+      created_at VARCHAR(30) NOT NULL,
+      updated_at VARCHAR(30) NOT NULL,
+      UNIQUE (company_key, name_key))`,
   ],
   mysql: [
     `CREATE TABLE IF NOT EXISTS users (
@@ -128,6 +140,19 @@ const SCHEMA: Record<Driver["dialect"], string[]> = {
       updated_at VARCHAR(30) NOT NULL,
       INDEX idx_analyses_target (scope, project_id, other_project_id)
     ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4`,
+    `CREATE TABLE IF NOT EXISTS employees (
+      id INT AUTO_INCREMENT PRIMARY KEY,
+      company_key VARCHAR(190) NOT NULL,
+      name VARCHAR(190) NOT NULL,
+      name_key VARCHAR(190) NOT NULL,
+      position VARCHAR(190),
+      level TINYINT,
+      department VARCHAR(190),
+      phone VARCHAR(40),
+      created_at VARCHAR(30) NOT NULL,
+      updated_at VARCHAR(30) NOT NULL,
+      UNIQUE KEY ux_employees_company_name (company_key, name_key)
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4`,
   ],
 };
 
@@ -174,35 +199,94 @@ const g = globalThis as unknown as { __mvsDb?: Promise<Driver> };
  * 1. projects.company_key (normalised company name), back-filled from projects.company.
  * 2. UNIQUE (company_key, phase): at most one PRE and one POST per company, enforced by the database.
  */
+async function hasColumn(d: Driver, table: string, column: string) {
+  if (d.dialect === "sqlite") return (await d.all<{ name: string }>(`PRAGMA table_info(${table})`)).some((c) => c.name === column);
+  const rows = await d.all<{ c: number }>(
+    "SELECT COUNT(*) AS c FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = ? AND COLUMN_NAME = ?",
+    [table, column],
+  );
+  return Number(rows[0]?.c ?? 0) > 0;
+}
+
+async function hasIndex(d: Driver, table: string, index: string) {
+  if (d.dialect === "sqlite") return (await d.all<{ name: string }>(`PRAGMA index_list(${table})`)).some((i) => i.name === index);
+  const rows = await d.all<{ c: number }>(
+    "SELECT COUNT(*) AS c FROM information_schema.STATISTICS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = ? AND INDEX_NAME = ?",
+    [table, index],
+  );
+  return Number(rows[0]?.c ?? 0) > 0;
+}
+
 async function migrate(d: Driver) {
-  const hasColumn =
-    d.dialect === "sqlite"
-      ? (await d.all<{ name: string }>("PRAGMA table_info(projects)")).some((c) => c.name === "company_key")
-      : Number(
-          (
-            await d.all<{ c: number }>(
-              "SELECT COUNT(*) AS c FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'projects' AND COLUMN_NAME = 'company_key'",
-            )
-          )[0]?.c ?? 0,
-        ) > 0;
-  if (!hasColumn) await d.run("ALTER TABLE projects ADD COLUMN company_key VARCHAR(190)");
+  if (!(await hasColumn(d, "projects", "company_key"))) await d.run("ALTER TABLE projects ADD COLUMN company_key VARCHAR(190)");
 
   const missing = await d.all<{ id: number; company: string }>("SELECT id, company FROM projects WHERE company_key IS NULL OR company_key = ''");
   for (const r of missing) await d.run("UPDATE projects SET company_key = ? WHERE id = ?", [companyKey(String(r.company)), r.id]);
 
   try {
-    if (d.dialect === "sqlite") {
-      await d.run("CREATE UNIQUE INDEX IF NOT EXISTS ux_projects_company_phase ON projects(company_key, phase)");
-    } else {
-      const idx = await d.all<{ c: number }>(
-        "SELECT COUNT(*) AS c FROM information_schema.STATISTICS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'projects' AND INDEX_NAME = 'ux_projects_company_phase'",
-      );
-      if (Number(idx[0]?.c ?? 0) === 0) await d.run("CREATE UNIQUE INDEX ux_projects_company_phase ON projects (company_key, phase)");
+    if (!(await hasIndex(d, "projects", "ux_projects_company_phase"))) {
+      await d.run("CREATE UNIQUE INDEX ux_projects_company_phase ON projects (company_key, phase)");
     }
   } catch (e) {
     // Only possible if older data already holds duplicates; the application checks still prevent new ones.
     console.error("[mvs] could not create unique index on projects(company_key, phase):", e);
   }
+
+  // 3. respondents.employee_id → employees (company-level staff records), back-filled from existing answers.
+  if (!(await hasColumn(d, "respondents", "employee_id"))) await d.run("ALTER TABLE respondents ADD COLUMN employee_id INTEGER");
+  if (!(await hasIndex(d, "respondents", "idx_respondents_employee"))) await d.run("CREATE INDEX idx_respondents_employee ON respondents (employee_id)");
+  const unlinked = await d.all<Row>(
+    `SELECT r.id, r.name, r.position, r.level, r.department, r.phone, p.company_key
+       FROM respondents r JOIN projects p ON p.id = r.project_id
+      WHERE r.employee_id IS NULL ORDER BY r.id`,
+  );
+  for (const r of unlinked) {
+    const employeeId = await linkEmployee(d, String(r.company_key), {
+      name: String(r.name),
+      position: (r.position as string | null) ?? null,
+      level: r.level == null ? null : Number(r.level),
+      department: (r.department as string | null) ?? null,
+      phone: (r.phone as string | null) ?? null,
+    });
+    await d.run("UPDATE respondents SET employee_id = ? WHERE id = ?", [employeeId, r.id]);
+  }
+}
+
+export type EmployeeInput = { name: string; position: string | null; level: number | null; department: string | null; phone: string | null };
+
+/**
+ * Finds the company's employee with this (normalised) name or creates it, and returns its id.
+ * Existing values are never overwritten; empty fields are filled from the new data.
+ */
+async function linkEmployee(d: Driver, company: string, e: EmployeeInput): Promise<number> {
+  const key = companyKey(e.name);
+  const find = () => d.all<{ id: number }>("SELECT id FROM employees WHERE company_key = ? AND name_key = ?", [company, key]);
+  const t = new Date().toISOString();
+  let found = (await find())[0];
+  if (!found) {
+    try {
+      const res = await d.run(
+        "INSERT INTO employees (company_key, name, name_key, position, level, department, phone, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        [company, e.name, key, e.position || null, e.level || null, e.department || null, e.phone || null, t, t],
+      );
+      return res.insertId;
+    } catch (err) {
+      if (!isUniqueViolation(err)) throw err;
+      found = (await find())[0]; // a concurrent request created it first
+    }
+  }
+  const fill = (col: string) => `${col} = CASE WHEN ${col} IS NULL OR ${col} = '' THEN ? ELSE ${col} END`;
+  await d.run(
+    `UPDATE employees SET ${fill("position")}, level = CASE WHEN level IS NULL OR level = 0 THEN ? ELSE level END, ${fill("department")}, ${fill("phone")} WHERE id = ?`,
+    [e.position || null, e.level || null, e.department || null, e.phone || null, found.id],
+  );
+  return Number(found.id);
+}
+
+/** Request-scoped wrapper of linkEmployee. */
+export async function upsertEmployee(company: string, e: EmployeeInput): Promise<number> {
+  await connection();
+  return linkEmployee(await driver(), company, e);
 }
 
 async function driver(): Promise<Driver> {

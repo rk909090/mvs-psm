@@ -49,6 +49,7 @@ export function ProjectTabs({ id }: { id: number }) {
   const tabs = [
     { href: base, label: "Ringkasan" },
     { href: `${base}/peserta`, label: "Peserta" },
+    { href: `${base}/karyawan`, label: "Karyawan" },
     { href: `${base}/item`, label: "Analisis item" },
     { href: `${base}/banding`, label: "Perbandingan" },
     { href: `${base}/pengaturan`, label: "Pengaturan & impor" },

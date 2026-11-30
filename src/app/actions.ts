@@ -33,11 +33,17 @@ import {
   getProject,
   getProjectByCode,
   insertRespondent,
+  answeredNameKeys,
+  createEmployee,
+  deleteEmployee,
+  EmployeeError,
+  getEmployee,
+  updateEmployee,
   setRespondentLevel,
   updateProject,
 } from "@/lib/data";
 import { ITEM_COUNT, answerFromLabel, serializeAnswers, type Level } from "@/lib/mvs/engine";
-import { parseCsv } from "@/lib/csv";
+import { readTable, SheetError } from "@/lib/sheet";
 
 export type FormState = { error?: string; ok?: string; fields?: Record<string, string> } | undefined;
 
@@ -246,7 +252,7 @@ export async function changeLevelAction(fd: FormData) {
   refresh();
 }
 
-/* ---------------- CSV import (export of the old online form) ---------------- */
+/* ---------------- import (Excel/CSV exports of the old online form) ---------------- */
 
 const LEVEL_WORDS: [RegExp, Level][] = [
   [/^(1|dir|direktur|director|executive|top)/i, 1],
@@ -254,75 +260,162 @@ const LEVEL_WORDS: [RegExp, Level][] = [
   [/^(3|spv|supervisor|penyelia)/i, 3],
 ];
 
+/** "1. Statement…", "1) …", "Q1", "P1", or a bare "1" → item number; anything else → 0. */
+function itemNumber(h: string): number {
+  const m = h.match(/^(\d{1,2})\s*[.,)]?\s/) ?? h.match(/^[qp]\s*(\d{1,2})$/i) ?? h.match(/^(\d{1,2})$/);
+  const n = m ? Number(m[1]) : 0;
+  return n >= 1 && n <= ITEM_COUNT ? n : 0;
+}
+
 export async function importCsvAction(_: FormState, fd: FormData): Promise<FormState> {
   await requireUser();
   const projectId = Number(fd.get("projectId"));
+  const project = await getProject(projectId);
+  if (!project) return { error: "Proyek tidak ditemukan." };
   const defaultLevel = Number(fd.get("defaultLevel")) as Level | 0;
   const file = fd.get("file");
-  if (!(file instanceof File) || file.size === 0) return { error: "Pilih file CSV terlebih dahulu." };
+  if (!(file instanceof File) || file.size === 0) return { error: "Pilih file Excel (.xlsx) atau CSV terlebih dahulu." };
   if (file.size > 5_000_000) return { error: "File terlalu besar (maks. 5 MB)." };
-  const rows = parseCsv(await file.text());
-  if (rows.length < 2) return { error: "File CSV kosong atau tidak terbaca." };
-  const header = rows[0].map((h) => h.trim());
-  const isStatement = (h: string) => /^\d{1,2}\s*[.,)]?\s/.test(h);
-  const find = (re: RegExp) => header.findIndex((h) => !isStatement(h) && re.test(h));
+  let rows: string[][];
+  try {
+    rows = (await readTable(file)).rows;
+  } catch (e) {
+    if (e instanceof SheetError) return { error: e.message };
+    throw e;
+  }
+  if (rows.length < 2) return { error: "File kosong atau tidak terbaca." };
+  const header = rows[0].map((h) => String(h ?? "").trim());
+  const find = (re: RegExp) => header.findIndex((h) => !itemNumber(h) && re.test(h));
   const nameCol = find(/^(nama( lengkap)?|name|full name)$/i);
-  if (nameCol < 0) return { error: 'Kolom "Nama Lengkap" tidak ditemukan di baris judul.' };
+  if (nameCol < 0) return { error: 'Kolom nama ("Nama Lengkap" atau "Name") tidak ditemukan di baris judul.' };
   const levelCol = find(/^level/i);
   const posCol = find(/^jabatan|^position|^title$/i);
   const deptCol = find(/^departemen|^department|^bagian/i);
   const emailCol = find(/email/i);
   const phoneCol = find(/^(no\.?\s*)?(wa\b|whatsapp|telepon|phone|hp\b)/i);
-  // statement columns are those whose header starts with "1." … "82." (or "1)" / "1 ")
+  // Exports of the newer system mark each row "Completed"; only when that convention is present are other statuses skipped.
+  const isDone = (v: string) => /^(completed?|selesai|submitted|done)$/i.test(v.trim());
+  const statusColRaw = find(/^status$/i);
+  const statusCol = statusColRaw >= 0 && rows.slice(1).some((r) => isDone(String(r[statusColRaw] ?? ""))) ? statusColRaw : -1;
   const itemCols: number[] = Array(ITEM_COUNT).fill(-1);
   header.forEach((h, idx) => {
-    const m = h.match(/^(\d{1,2})\s*[.,)]?\s/);
-    if (m) {
-      const n = Number(m[1]);
-      if (n >= 1 && n <= ITEM_COUNT && itemCols[n - 1] < 0) itemCols[n - 1] = idx;
-    }
+    const n = itemNumber(h);
+    if (n && itemCols[n - 1] < 0) itemCols[n - 1] = idx;
   });
   const missing = itemCols.map((c, i) => (c < 0 ? i + 1 : 0)).filter(Boolean);
   if (missing.length) return { error: `Kolom pernyataan tidak lengkap. Tidak ditemukan: ${missing.slice(0, 10).join(", ")}${missing.length > 10 ? "…" : ""}.` };
 
+  const already = await answeredNameKeys(projectId);
   let imported = 0;
   const skipped: string[] = [];
+  const duplicates: string[] = [];
   for (const r of rows.slice(1)) {
-    const name = (r[nameCol] ?? "").trim();
+    const cell = (c: number) => (c >= 0 ? String(r[c] ?? "").trim() : "");
+    const name = cell(nameCol).replace(/\s+/g, " ");
     if (!name) continue;
-    let level: Level | 0 = 0;
-    if (levelCol >= 0) {
-      const v = (r[levelCol] ?? "").trim();
-      level = LEVEL_WORDS.find(([re]) => re.test(v))?.[1] ?? 0;
+    const status = cell(statusCol);
+    if (statusCol >= 0 && !isDone(status)) {
+      skipped.push(`${name} (status “${status || "kosong"}”)`);
+      continue;
     }
+    let level: Level | 0 = 0;
+    if (levelCol >= 0) level = LEVEL_WORDS.find(([re]) => re.test(cell(levelCol)))?.[1] ?? 0;
     if (!level) level = defaultLevel;
     if (!level) {
       skipped.push(`${name} (level tidak diketahui)`);
       continue;
     }
-    const answers = itemCols.map((c) => answerFromLabel(r[c] ?? ""));
+    const answers = itemCols.map((c) => answerFromLabel(String(r[c] ?? "")));
     if (answers.filter((a) => a !== null).length < 41) {
       skipped.push(`${name} (jawaban < 50%)`);
+      continue;
+    }
+    const key = companyKey(name);
+    if (already.has(key)) {
+      duplicates.push(name);
       continue;
     }
     await insertRespondent({
       projectId,
       name: name.slice(0, 190),
-      email: emailCol >= 0 ? r[emailCol]?.trim().slice(0, 190) : null,
-      phone: phoneCol >= 0 ? r[phoneCol]?.trim().slice(0, 40) : null,
-      position: posCol >= 0 ? r[posCol]?.trim().slice(0, 190) : null,
-      department: deptCol >= 0 ? r[deptCol]?.trim().slice(0, 190) : null,
+      email: cell(emailCol).slice(0, 190) || null,
+      phone: cell(phoneCol).slice(0, 40) || null,
+      position: cell(posCol).slice(0, 190) || null,
+      department: cell(deptCol).slice(0, 190) || null,
       level,
       answers: serializeAnswers(answers),
       source: "import",
     });
+    already.add(key);
     imported++;
   }
   refresh();
-  if (!imported) return { error: `Tidak ada data yang diimpor. ${skipped.length ? "Dilewati: " + skipped.slice(0, 5).join("; ") : ""}` };
+  const list = (xs: string[]) => `${xs.slice(0, 5).join("; ")}${xs.length > 5 ? `; dan ${xs.length - 5} lainnya` : ""}`;
+  const notes = [
+    duplicates.length ? `${duplicates.length} dilewati karena sudah ada di survei ini: ${list(duplicates)}.` : "",
+    skipped.length ? `${skipped.length} dilewati: ${list(skipped)}.` : "",
+  ]
+    .filter(Boolean)
+    .join(" ");
+  if (!imported) return { error: `Tidak ada data baru yang diimpor. ${notes}`.trim() };
+  return { ok: `${imported} responden berhasil diimpor dan tercatat di data karyawan ${project.company}. ${notes}`.trim() };
+}
+
+/* ---------------- employees (company level) ---------------- */
+
+const employeeFields = (fd: FormData) => {
+  const level = Number(fd.get("level"));
   return {
-    ok: `${imported} responden berhasil diimpor.${skipped.length ? ` ${skipped.length} dilewati: ${skipped.slice(0, 5).join("; ")}${skipped.length > 5 ? "…" : ""}` : ""}`,
+    name: str(fd, "name").replace(/\s+/g, " "),
+    position: str(fd, "position") || null,
+    level: [1, 2, 3].includes(level) ? (level as Level) : null,
+    department: str(fd, "department") || null,
+    phone: str(fd, "phone", 40) || null,
   };
+};
+
+/** The company (key) of the survey given in the form; employees are always checked against it. */
+async function companyOfForm(fd: FormData) {
+  const project = await getProject(Number(fd.get("projectId")));
+  return project ? project.company_key || companyKey(project.company) : null;
+}
+
+export async function saveEmployeeAction(_: FormState, fd: FormData): Promise<FormState> {
+  await requireUser();
+  const company = await companyOfForm(fd);
+  if (!company) return { error: "Proyek tidak ditemukan." };
+  const f = employeeFields(fd);
+  if (!f.name) return { error: "Nama karyawan wajib diisi." };
+  const id = Number(fd.get("id")) || 0;
+  try {
+    if (id) {
+      const e = await getEmployee(id);
+      if (!e || e.company_key !== company) return { error: "Karyawan tidak ditemukan." };
+      await updateEmployee(id, f);
+    } else {
+      await createEmployee(company, f);
+    }
+  } catch (e) {
+    if (e instanceof EmployeeError) return { error: e.message };
+    throw e;
+  }
+  refresh();
+  return { ok: id ? `Data ${f.name} tersimpan.` : `${f.name} ditambahkan.` };
+}
+
+export async function deleteEmployeeAction(_: FormState, fd: FormData): Promise<FormState> {
+  await requireUser();
+  const company = await companyOfForm(fd);
+  const e = await getEmployee(Number(fd.get("id")));
+  if (!company || !e || e.company_key !== company) return { error: "Karyawan tidak ditemukan." };
+  try {
+    await deleteEmployee(e.id);
+  } catch (err) {
+    if (err instanceof EmployeeError) return { error: err.message };
+    throw err;
+  }
+  refresh();
+  return { ok: `${e.name} dihapus.` };
 }
 
 /* ---------------- public survey submission ---------------- */

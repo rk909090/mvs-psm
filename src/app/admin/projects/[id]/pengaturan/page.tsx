@@ -62,7 +62,10 @@ async function Content({ params, searchParams }: { params: Promise<{ id: string 
       </Card>
 
       <div className="grid gap-6 lg:grid-cols-2">
-        <Card title="Impor dari CSV" description="Untuk data lama dari formulir online sebelumnya (ekspor CSV). Jawaban teks seperti “Sangat Setuju (SS)” atau “Strongly Agree (SA)” dikonversi otomatis ke skala 1–5.">
+        <Card
+          title="Impor jawaban (Excel / CSV)"
+          description="Untuk data dari sistem atau formulir online sebelumnya (.xlsx atau .csv). Angka 1–5 dibaca sebagai 1 = Sangat Setuju … 5 = Sangat Tidak Setuju, sesuai kuesioner; jawaban teks seperti “Sangat Setuju (SS)” dikonversi otomatis. Nama yang sudah ada di survei ini dilewati, dan profil peserta otomatis masuk ke data karyawan perusahaan."
+        >
           <ImportForm projectId={p.id} />
         </Card>
         <Card title="Ekspor data" description="File CSV bisa langsung dibuka di Excel.">
@@ -94,7 +97,8 @@ async function Content({ params, searchParams }: { params: Promise<{ id: string 
             <input type="hidden" name="id" value={p.id} />
             <div>
               <label className="label" htmlFor="confirm">
-                Hapus survei {p.phase} ini beserta seluruh jawabannya. Ketik <span className="font-mono font-semibold">{p.company}</span> untuk konfirmasi.
+                Hapus survei {p.phase} ini beserta seluruh jawabannya
+                {siblings.length === 0 ? ", termasuk data karyawan perusahaan ini (karena ini survei terakhirnya)" : ""}. Ketik <span className="font-mono font-semibold">{p.company}</span> untuk konfirmasi.
               </label>
               <input id="confirm" name="confirm" className="input" autoComplete="off" />
             </div>

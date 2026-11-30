@@ -3,7 +3,9 @@
 Aplikasi web pengganti master Excel **IMPAC MVS II** dan formulir online:
 
 - **Peserta** mengisi survei 82 pernyataan lewat tautan unik per proyek. Tampilannya ramah HP, jawaban tersimpan otomatis, dan tersedia teks Inggris.
-- **Admin** langsung melihat hasilnya: persentil per skala dan level, Value Matrix, Skill Inventory, profil individu, analisis item, impor CSV dari formulir lama, serta ekspor CSV.
+- **Admin** langsung melihat hasilnya: persentil per skala dan level, Value Matrix, Skill Inventory, profil individu, analisis item, impor Excel (.xlsx) atau CSV dari sistem/formulir lama, serta ekspor CSV.
+- **Satu perusahaan = satu PRE + satu POST** (dijaga database: `UNIQUE (company_key, phase)`). **Data karyawan** (Nama, Jabatan, Level, Departemen, Telepon) melekat pada perusahaan, bukan pada PRE/POST: terisi otomatis dari survei online dan impor (kolom kosong dilengkapi, data yang ada tidak ditimpa), bisa ditambah/diubah di tab *Karyawan*, dan dipakai untuk memasangkan peserta PRE ↔ POST di halaman Perbandingan.
+- Impor membaca angka 1–5 sebagai 1 = Sangat Setuju … 5 = Sangat Tidak Setuju (urutan kuesioner); kolom pernyataan boleh berjudul `Q1…Q82`, `1…82`, atau `1. <teks>`. Nama yang sudah ada di survei yang sama dilewati, jadi file yang sama aman diimpor ulang.
 
 Perhitungan mengikuti master Excel. Tabel normanya disalin sel per sel ke `src/lib/mvs/data.ts`. Bedanya, kesalahan rumus di Excel sudah diperbaiki (lihat menu **Panduan skoring** di aplikasi). Mesin skoring (`src/lib/mvs/engine.ts`) sudah diuji dengan 345 responden sintetis dan hasilnya identik dengan Excel, setelah koreksi bug.
 

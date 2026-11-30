@@ -70,11 +70,12 @@ function Comparison({
   }));
   const both = levels.filter((l): l is typeof l & { pre: GroupStats; post: GroupStats } => Boolean(l.pre && l.post));
 
-  // individual change, matched by name
-  const preByName = new Map(rPre.respondents.map((r) => [norm(r.name), r]));
+  // individual change, matched by company employee record (falls back to the name for unlinked answers)
+  const person = (r: { employee_id: number | null; name: string }) => (r.employee_id ? `e${r.employee_id}` : `n:${norm(r.name)}`);
+  const preByName = new Map(rPre.respondents.map((r) => [person(r), r]));
   const pairs = rPost.respondents
     .map((p) => {
-      const b = preByName.get(norm(p.name));
+      const b = preByName.get(person(p));
       return b ? { name: p.name, level: p.level, pre: b.score, post: p.score, delta: p.score.pct.total - b.score.pct.total } : null;
     })
     .filter((x): x is NonNullable<typeof x> => x !== null)

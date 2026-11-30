@@ -21,7 +21,7 @@ async function Content({ params }: { params: Promise<{ id: string }> }) {
         title="Belum ada peserta"
         action={
           <Link href={`/admin/projects/${project.id}/pengaturan`} className="btn-primary">
-            Bagikan tautan / impor CSV
+            Bagikan tautan / impor Excel atau CSV
           </Link>
         }
       />

@@ -5,7 +5,7 @@ import Link from "next/link";
 import { ChevronRight, GitCompareArrows, Plus, Search } from "lucide-react";
 
 type Phase = { id: number; title: string; status: "open" | "closed"; total: number; byLevel: Record<number, number> } | null;
-export type BoardCompany = { key: string; company: string; pre: Phase; post: Phase; updatedAt: string };
+export type BoardCompany = { key: string; company: string; pre: Phase; post: Phase; updatedAt: string; employees: number };
 
 const LEVEL_COLOR: Record<number, string> = { 1: "var(--series-1)", 2: "var(--series-2)", 3: "var(--series-3)" };
 const fmtDate = (iso: string) => new Date(iso).toLocaleDateString("id-ID", { day: "numeric", month: "short", year: "numeric" });
@@ -118,7 +118,16 @@ export function CompanyBoard({ companies, showControls = true }: { companies: Bo
               </div>
 
               <div className="mt-4 flex items-center justify-between border-t border-line pt-3 text-xs text-muted">
-                <span>Diperbarui {fmtDate(c.updatedAt)}</span>
+                <span>
+                  {(c.pre ?? c.post) && c.employees > 0 ? (
+                    <Link href={`/admin/projects/${(c.pre ?? c.post)!.id}/karyawan`} className="font-medium text-ink-2 hover:text-primary hover:underline">
+                      {c.employees} karyawan
+                    </Link>
+                  ) : (
+                    "Belum ada karyawan"
+                  )}{" "}
+                  · Diperbarui {fmtDate(c.updatedAt)}
+                </span>
                 {complete && (
                   <Link href={`/admin/projects/${c.pre!.id}/banding`} className="inline-flex items-center gap-1 font-semibold text-primary hover:underline">
                     <GitCompareArrows className="size-3.5" /> Bandingkan
