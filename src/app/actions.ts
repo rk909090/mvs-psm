@@ -7,6 +7,7 @@ import { after } from "next/server";
 import { DEFAULT_MODEL, deleteStoredKey, saveAiConfig } from "@/lib/ai/config";
 import { AiError, checkKey } from "@/lib/ai/openrouter";
 import { startAnalysis } from "@/lib/ai/analyses";
+import { seedDemo } from "@/lib/demo";
 import {
   createUser,
   deleteUser,
@@ -352,4 +353,13 @@ export async function generateAnalysisAction(_: FormState, fd: FormData): Promis
   after(started.job); // the model call runs after this response, so a slow answer never times the request out
   refresh();
   return { ok: "Analisis sedang dibuat. Biasanya selesai dalam 1–3 menit; halaman ini akan diperbarui otomatis." };
+}
+
+/* ---------------- demo data ---------------- */
+
+/** Creates the DUMMY PRE/POST demo company (once) and opens its comparison page. */
+export async function seedDemoAction() {
+  await requireUser();
+  const { preId } = await seedDemo();
+  redirect(`/admin/projects/${preId}/banding`);
 }
